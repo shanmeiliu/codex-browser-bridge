@@ -1,4 +1,5 @@
-import { mkdir, writeFile, readFile, chmod } from "node:fs/promises";
+import { mkdir, writeFile, readFile, chmod, access } from "node:fs/promises";
+import { constants } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,13 +12,28 @@ if (
   !/^[a-p]{32}$/.test(extensionId || "")
 ) {
   console.error(
-    "Usage: npm run setup -- --extension-id <32-character Chrome ID> [--install]",
+    "Usage: npm run setup -- --extension-id <32-character Chrome ID> [--runtime node|rust] [--install]",
   );
   process.exit(1);
 }
 if (!["darwin", "linux"].includes(process.platform))
   throw new Error("This prototype supports Chrome on macOS and Linux only");
 const project = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const runtime = args.includes("--runtime")
+  ? args[args.indexOf("--runtime") + 1]
+  : "node";
+if (!["node", "rust"].includes(runtime))
+  throw new Error("--runtime must be node or rust");
+const command =
+  runtime === "rust"
+    ? join(project, "rust", "target", "release", "codex-browser-bridge-rs")
+    : process.execPath;
+const hostArgs =
+  runtime === "rust"
+    ? ["native-host"]
+    : [join(project, "src", "native-host.mjs")];
+const serverArgs =
+  runtime === "rust" ? ["serve"] : [join(project, "src", "server.mjs")];
 const state = stateDirectory();
 const launcher = join(state, "native-host.sh");
 const chromeRoot =
@@ -36,7 +52,7 @@ const manifest = {
   allowed_origins: [`chrome-extension://${extensionId}/`],
 };
 const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
-const script = `#!/bin/sh\nexport BROWSER_BRIDGE_STATE_DIR=${quote(state)}\nexec ${quote(process.execPath)} ${quote(join(project, "src", "native-host.mjs"))} "$@"\n`;
+const script = `#!/bin/sh\nexport BROWSER_BRIDGE_STATE_DIR=${quote(state)}\nexec ${[command, ...hostArgs].map(quote).join(" ")} "$@"\n`;
 if (!args.includes("--install")) {
   console.log(
     JSON.stringify(
@@ -46,8 +62,8 @@ if (!args.includes("--install")) {
         nativeHostManifest: manifest,
         launcher: script,
         mcp: {
-          command: process.execPath,
-          args: [join(project, "src", "server.mjs")],
+          command,
+          args: serverArgs,
         },
         note: "Run again with --install after reviewing these paths. No files or Codex settings were changed.",
       },
@@ -56,6 +72,8 @@ if (!args.includes("--install")) {
     ),
   );
 } else {
+  // Check before creating directories or registration files.
+  await access(command, constants.X_OK);
   // Refuse replacing a different host registration or following an existing launcher.
   await mkdir(state, { recursive: true, mode: 0o700 });
   await chmod(state, 0o700);

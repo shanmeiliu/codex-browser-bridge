@@ -25,15 +25,24 @@ intended tab. Results enter the MCP client's context/model-provider workflow.
 
 ## Requirements
 
-- Chrome 116+ on macOS or Linux; Node.js 24+.
+- Chrome 116+ on macOS or Linux; Node.js 24+ for the JavaScript bridge.
 - Codex CLI or another local stdio MCP client.
 - Local development installation using Chrome's **Load unpacked**.
+
+An optional [Rust bridge](docs/rust-bridge.md) provides both the MCP server and
+native host as one executable. The extension stays JavaScript. Both local
+implementations remain available and use the same browser permission flow.
+The [measured runtime comparison](docs/runtime-benchmark.md) covers startup,
+warm local-call latency, throughput, RSS and disposable Chromium correctness.
 
 Inspired by the user's local Hiremind Agent's MV3/activeTab extension pattern.
 No Hiremind files or business logic were copied or modified. See the
 [implementation plan](docs/plan.md) and [architecture](docs/architecture.md).
 
 ## Install locally
+
+The steps below install the JavaScript implementation. For the Rust build and
+opt-in setup preview, see [Rust bridge setup](docs/rust-bridge.md).
 
 ### 1. Install Node dependencies
 

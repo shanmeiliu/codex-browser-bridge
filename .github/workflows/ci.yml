@@ -14,3 +14,18 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.96.0 fmt --manifest-path rust/Cargo.toml --check
+      - run: cargo +1.96.0 clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
+      - run: cargo +1.96.0 test --manifest-path rust/Cargo.toml --locked
+      - run: cargo +1.96.0 build --manifest-path rust/Cargo.toml --locked
+      - run: npm ci
+      - run: node test/rust-interop.mjs

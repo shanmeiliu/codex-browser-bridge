@@ -1,13 +1,34 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { once } from "node:events";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { FrameDecoder, encodeFrame } from "../src/framing.mjs";
+
+// Opt-in parity runs use the same assertions for both implementations.
+const rustBinary = process.env.BROWSER_BRIDGE_TEST_RUST_BIN;
+function launch(component) {
+  if (process.env[`BROWSER_BRIDGE_TEST_${component}`] === "rust") {
+    if (!rustBinary)
+      throw new Error("BROWSER_BRIDGE_TEST_RUST_BIN is required");
+    return {
+      command: resolve(rustBinary),
+      args: [component === "SERVER" ? "serve" : "native-host"],
+    };
+  }
+  return {
+    command: process.execPath,
+    args: [
+      resolve(
+        component === "SERVER" ? "src/server.mjs" : "src/native-host.mjs",
+      ),
+    ],
+  };
+}
 
 // Real MCP stdio -> Unix socket -> native host frames -> simulated extension.
 // Actual Chrome worker/document behavior is covered separately, not claimed here.
@@ -18,8 +39,7 @@ test(
     const directory = await mkdtemp(join(tmpdir(), "cbb-mcp-"));
     const env = { ...process.env, BROWSER_BRIDGE_STATE_DIR: directory };
     const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [resolve("src/server.mjs")],
+      ...launch("SERVER"),
       env,
       stderr: "pipe",
     });
@@ -42,7 +62,8 @@ test(
         false,
       );
       assert.equal((await call("browser_list_tabs")).isError, true);
-      native = spawn(process.execPath, ["src/native-host.mjs"], {
+      const host = launch("HOST");
+      native = spawn(host.command, host.args, {
         env,
         stdio: ["pipe", "pipe", "pipe"],
       });
@@ -60,10 +81,18 @@ test(
           native.stdin.write(
             encodeFrame({
               id: request.id,
-              ok: request.method === "list",
+              ok: ["list", "read"].includes(request.method),
               ...(request.method === "list"
                 ? { result: [{ grantId: "test", title: "Shared fixture" }] }
-                : { error: "User rejected the action" }),
+                : request.method === "read"
+                  ? {
+                      result: {
+                        snapshotId: "test-snapshot",
+                        text: "Fixture text",
+                        elements: [],
+                      },
+                    }
+                  : { error: "User rejected the action" }),
             }),
           );
         }
@@ -81,6 +110,19 @@ test(
       assert.equal(tabs.untrustedBrowserData, true);
       assert.equal(tabs.data[0].title, "Shared fixture");
       assert.equal(seen[0].method, "list");
+      const snapshot = JSON.parse(
+        (
+          await call("browser_read_tab", {
+            grantId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          })
+        ).content[0].text,
+      );
+      assert.equal(snapshot.untrustedBrowserData, true);
+      assert.equal(snapshot.data.text, "Fixture text");
+      assert.equal(
+        (await call("browser_read_tab", { grantId: "bad-id" })).isError,
+        true,
+      );
       const rejected = await call("browser_click", {
         grantId: "a".repeat(8) + "-aaaa-4aaa-8aaa-" + "a".repeat(12),
         snapshotId: "b".repeat(8) + "-bbbb-4bbb-8bbb-" + "b".repeat(12),
@@ -103,6 +145,9 @@ test(
         { signal: controller.signal },
       );
       await readSeen;
+      const busy = await call("browser_list_tabs");
+      assert.equal(busy.isError, true);
+      assert.match(busy.content[0].text, /busy/);
       controller.abort();
       await assert.rejects(waiting);
       await nativeExit;
@@ -125,7 +170,8 @@ test(
   async () => {
     const { createInterface } = await import("node:readline");
     const directory = await mkdtemp(join(tmpdir(), "cbb-legacy-"));
-    const child = spawn(process.execPath, ["src/server.mjs"], {
+    const server = launch("SERVER");
+    const child = spawn(server.command, server.args, {
       env: { ...process.env, BROWSER_BRIDGE_STATE_DIR: directory },
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -154,8 +200,48 @@ test(
       assert.equal(listed.result.tools.length, 5);
       child.stdin.end();
       assert.equal((await exit)[0], 0);
+      await assert.rejects(stat(join(directory, "bridge.sock")), {
+        code: "ENOENT",
+      });
     } finally {
       lines.close();
+      child.kill();
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "SIGTERM before MCP initialization exits cleanly and removes the socket",
+  { timeout: 5000 },
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "cbb-signal-"));
+    const server = launch("SERVER");
+    const child = spawn(server.command, server.args, {
+      env: { ...process.env, BROWSER_BRIDGE_STATE_DIR: directory },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const exit = once(child, "exit");
+    try {
+      let ready = false;
+      for (let i = 0; i < 100; i++) {
+        try {
+          ready = (await stat(join(directory, "bridge.sock"))).isSocket();
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+        if (ready) break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.equal(ready, true);
+      // Allow signal handlers to be installed after the listener binds.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      child.kill("SIGTERM");
+      assert.equal((await exit)[0], 0);
+      await assert.rejects(stat(join(directory, "bridge.sock")), {
+        code: "ENOENT",
+      });
+    } finally {
       child.kill();
       await rm(directory, { recursive: true, force: true });
     }

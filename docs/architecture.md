@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart LR
-  C[Codex CLI / MCP client] <-->|stdio JSON-RPC| M[Node MCP server]
+  C[Codex CLI / MCP client] <-->|stdio JSON-RPC| M[Node or Rust MCP server]
   M <-->|private Unix socket| N[Chrome native host]
   N <-->|Chrome framed stdio| E[MV3 extension worker]
   U[Popup: share and approve] --> E
@@ -16,6 +16,14 @@ processes. The parent directory is 0700, socket 0600, and the broker rejects a
 second connection. These permissions isolate other OS users, not hostile
 programs already running as the same user. Native host registration limits
 Chrome access to the extension ID the user installs.
+
+The optional Rust executable has `serve` and `native-host` modes, using the
+official `rmcp` SDK for MCP. Either native host interoperates with either server;
+only one server may bind a given socket. Its bounded broker uses one semaphore
+permit and one connected peer. A dropped request closes the connection as well
+as explicit cancellation/timeout. See [Rust bridge](rust-bridge.md) for tests,
+setup and platform limits. JavaScript remains responsible for Chrome APIs,
+tab grants, DOM snapshots and user approvals.
 
 There is no HTTP listener or CORS policy, no pairing token in page JavaScript,
 and no third-party service receiving browser content. Browser results do enter
@@ -76,4 +84,4 @@ No cookie/history/bookmark/download permissions, broad host permissions,
 `debugger` permission, password extraction, arbitrary JS evaluation, model-controlled
 network-request tool, browser account setup, automatic uploads or shell/MCP
 configuration edits. HTTP(S) main frames only; profile registration and the
-actual toolbar permission workflow still need user acceptance testing.
+approved-action workflow still needs real-profile user acceptance testing.
