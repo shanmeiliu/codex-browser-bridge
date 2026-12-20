@@ -77,7 +77,7 @@ registered. In the trusted project's MCP entry, use the absolute executable:
 
 ```toml
 [mcp_servers.browser_bridge]
-command = "/Users/charmaineliu/Documents/codex-browser-bridge/rust/target/release/codex-browser-bridge-rs"
+command = "/absolute/path/to/codex-browser-bridge/rust/target/release/codex-browser-bridge-rs"
 args = ["serve"]
 tool_timeout_sec = 90
 ```
@@ -125,8 +125,9 @@ or performance measurement). There is no speed or memory-improvement claim.
   simulated native port. The unchanged extension has also successfully read a
   user-shared page through the installed JavaScript bridge.
 
-Linux checks and the four-way matrix are configured in CI; they have not run on
-GitHub because nothing has been pushed. Windows/other browsers are unsupported.
+Linux checks and the four-way matrix are configured in
+[GitHub Actions](https://github.com/shanmeiliu/codex-browser-bridge/actions/workflows/ci.yml).
+See the workflow for current run results. Windows/other browsers are unsupported.
 No real-profile Rust connection or approved browser mutation is claimed.
 
 For measured startup, warm latency, throughput and RSS, see the subsequent

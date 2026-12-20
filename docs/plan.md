@@ -1,6 +1,6 @@
 # Browser bridge plan
 
-Started 2026-12-20. The new private repository is
+Started 2026-12-20. The project repository is
 https://github.com/shanmeiliu/codex-browser-bridge. Work is independent of
 WeightForge and Hiremind; their existing uncommitted changes are preserved.
 
@@ -13,7 +13,7 @@ The first intended follow-up is helping set up an interactive Colab notebook.
 
 ## What we learned from Hiremind
 
-Inspected `/Users/charmaineliu/Documents/hiremind-agent/frontend-extension`:
+Inspected the separate Hiremind Agent project's `frontend-extension/`:
 Manifest V3, React/TypeScript/Vite, `activeTab`, `scripting`, storage, explicit
 job-site host permissions, injected page UI and an existing local backend.
 Its extraction code reads relevant DOM/page text. This establishes that the
@@ -26,7 +26,7 @@ model-provider API: no OpenAI API key, hosted LLM service or server is required.
 
 ## Milestone 1: controlled local bridge
 
-- Private repository and standalone source tree.
+- Independent repository and standalone source tree.
 - Node 24+, official MCP SDK stdio server and Chrome native messaging host.
 - User-owned Unix socket between MCP process and native host; no TCP listener,
   localhost HTTP endpoint, public tunnel or remote browser profile.

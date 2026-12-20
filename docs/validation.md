@@ -63,7 +63,6 @@ passes and exits cleanly.
    uploads, keyboard actions, trusted gestures and Google login are not part
    of this implementation's validated functionality.
 
-The initial JavaScript implementation was committed locally at the user's
-request. Nothing was pushed. Native-host registration and project-local MCP
-configuration were completed with user authorization. Automated tests use
+Native-host registration and project-local MCP configuration were completed
+with user authorization. Automated tests use
 temporary paths; the Rust addition does not switch the active installation.

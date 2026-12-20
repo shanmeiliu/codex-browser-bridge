@@ -128,6 +128,8 @@ The raw per-call samples are in ignored `artifacts/runtime-benchmark.json`.
 The smaller [recorded result](benchmarks/runtime-2026-12-20.json) retains settings,
 machine information, summaries, per-trial rates/memory, per-trial latency medians
 and source/lockfile SHA-256 checksums for the measured implementations.
+Those checksums describe commit `c03b870`, before publication metadata changes;
+later license metadata does not retroactively change the measured inputs.
 
 Rust's measured benefits here are startup, resident-memory snapshots and a
 single native executable. There is no demonstrated warm median read-speed

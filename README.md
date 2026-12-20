@@ -1,5 +1,7 @@
 # Codex Browser Bridge
 
+[![checks](https://github.com/shanmeiliu/codex-browser-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/shanmeiliu/codex-browser-bridge/actions/workflows/ci.yml)
+
 A small Chrome extension and local MCP server that let Codex CLI read a tab you
 choose to share and request clicks/text entry that you approve in the extension.
 It works with your existing Chrome profile through Chrome's native messaging;
@@ -35,8 +37,8 @@ implementations remain available and use the same browser permission flow.
 The [measured runtime comparison](docs/runtime-benchmark.md) covers startup,
 warm local-call latency, throughput, RSS and disposable Chromium correctness.
 
-Inspired by the user's local Hiremind Agent's MV3/activeTab extension pattern.
-No Hiremind files or business logic were copied or modified. See the
+The initial MV3/activeTab approach was informed by an existing extension;
+no code or business logic was copied. See the
 [implementation plan](docs/plan.md) and [architecture](docs/architecture.md).
 
 ## Install locally
@@ -47,7 +49,8 @@ opt-in setup preview, see [Rust bridge setup](docs/rust-bridge.md).
 ### 1. Install Node dependencies
 
 ```bash
-cd /Users/charmaineliu/Documents/codex-browser-bridge
+git clone https://github.com/shanmeiliu/codex-browser-bridge.git
+cd codex-browser-bridge
 npm ci
 npm run check
 npm test
@@ -105,7 +108,7 @@ path for your machine, and use the exact Node executable printed by setup if
 ```toml
 [mcp_servers.browser_bridge]
 command = "node"
-args = ["/Users/charmaineliu/Documents/codex-browser-bridge/src/server.mjs"]
+args = ["/absolute/path/to/codex-browser-bridge/src/server.mjs"]
 tool_timeout_sec = 90
 ```
 
@@ -116,7 +119,7 @@ repository does not automatically edit any Codex configuration.
 Alternatively, user-wide registration is an explicit opt-in command:
 
 ```bash
-codex mcp add browser-bridge -- node /Users/charmaineliu/Documents/codex-browser-bridge/src/server.mjs
+codex mcp add browser-bridge -- node /absolute/path/to/codex-browser-bridge/src/server.mjs
 ```
 
 That command changes your user-level MCP configuration. For interactive
@@ -222,3 +225,8 @@ Complete real-profile installation/acceptance, then inspect Colab's actual
 notebook UI before adding navigation, frames, editor/keyboard or upload tools.
 WeightForge's CUDA probe is separate work; this extension alone does not turn
 its Apple Metal backend into a Colab-compatible NVIDIA backend.
+
+## License
+
+[MIT](LICENSE). The extension is an experimental development tool, distributed
+as source; no Chrome Web Store or npm package publication is implied.
