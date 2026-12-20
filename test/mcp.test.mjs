@@ -1,0 +1,163 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { once } from "node:events";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { FrameDecoder, encodeFrame } from "../src/framing.mjs";
+
+// Real MCP stdio -> Unix socket -> native host frames -> simulated extension.
+// Actual Chrome worker/document behavior is covered separately, not claimed here.
+test(
+  "MCP discovery and tools round-trip through the real native host",
+  { timeout: 15000 },
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "cbb-mcp-"));
+    const env = { ...process.env, BROWSER_BRIDGE_STATE_DIR: directory };
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [resolve("src/server.mjs")],
+      env,
+      stderr: "pipe",
+    });
+    const client = new Client({ name: "integration-test", version: "0.1.0" });
+    let native;
+    try {
+      await client.connect(transport);
+      const tools = await client.listTools();
+      assert.deepEqual(tools.tools.map((tool) => tool.name).sort(), [
+        "browser_click",
+        "browser_fill",
+        "browser_list_tabs",
+        "browser_read_tab",
+        "browser_status",
+      ]);
+      const call = async (name, args = {}) =>
+        client.callTool({ name, arguments: args });
+      assert.equal(
+        JSON.parse((await call("browser_status")).content[0].text).connected,
+        false,
+      );
+      assert.equal((await call("browser_list_tabs")).isError, true);
+      native = spawn(process.execPath, ["src/native-host.mjs"], {
+        env,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      const nativeExit = once(native, "exit");
+      const decoder = new FrameDecoder();
+      const seen = [];
+      let holdRead;
+      native.stdout.on("data", (chunk) => {
+        for (const request of decoder.push(chunk)) {
+          seen.push(request);
+          if (request.method === "read" && holdRead) {
+            holdRead();
+            continue;
+          }
+          native.stdin.write(
+            encodeFrame({
+              id: request.id,
+              ok: request.method === "list",
+              ...(request.method === "list"
+                ? { result: [{ grantId: "test", title: "Shared fixture" }] }
+                : { error: "User rejected the action" }),
+            }),
+          );
+        }
+      });
+      for (let i = 0; i < 100; i++) {
+        if (
+          JSON.parse((await call("browser_status")).content[0].text).connected
+        )
+          break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const tabs = JSON.parse(
+        (await call("browser_list_tabs")).content[0].text,
+      );
+      assert.equal(tabs.untrustedBrowserData, true);
+      assert.equal(tabs.data[0].title, "Shared fixture");
+      assert.equal(seen[0].method, "list");
+      const rejected = await call("browser_click", {
+        grantId: "a".repeat(8) + "-aaaa-4aaa-8aaa-" + "a".repeat(12),
+        snapshotId: "b".repeat(8) + "-bbbb-4bbb-8bbb-" + "b".repeat(12),
+        elementId: "e1",
+      });
+      assert.equal(rejected.isError, true);
+      assert.match(rejected.content[0].text, /rejected/);
+      // Exercise cancellation through the actual SDK handler context.
+      const controller = new AbortController();
+      const readSeen = new Promise((resolve) => {
+        holdRead = resolve;
+      });
+      const waiting = client.callTool(
+        {
+          name: "browser_read_tab",
+          arguments: {
+            grantId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          },
+        },
+        { signal: controller.signal },
+      );
+      await readSeen;
+      controller.abort();
+      await assert.rejects(waiting);
+      await nativeExit;
+      assert.equal(
+        JSON.parse((await call("browser_status")).content[0].text).connected,
+        false,
+      );
+      await client.close();
+    } finally {
+      native?.kill();
+      await client.close().catch(() => {});
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "legacy MCP initialization and tool discovery work over plain stdio",
+  { timeout: 5000 },
+  async () => {
+    const { createInterface } = await import("node:readline");
+    const directory = await mkdtemp(join(tmpdir(), "cbb-legacy-"));
+    const child = spawn(process.execPath, ["src/server.mjs"], {
+      env: { ...process.env, BROWSER_BRIDGE_STATE_DIR: directory },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const exit = once(child, "exit");
+    const lines = createInterface({ input: child.stdout });
+    const iterator = lines[Symbol.asyncIterator]();
+    const write = (message) =>
+      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+    try {
+      write({
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "legacy-test", version: "1" },
+        },
+      });
+      const init = JSON.parse((await iterator.next()).value);
+      assert.equal(init.id, 1);
+      assert.equal(init.result.protocolVersion, "2025-06-18");
+      write({ method: "notifications/initialized" });
+      write({ id: 2, method: "tools/list", params: {} });
+      const listed = JSON.parse((await iterator.next()).value);
+      assert.equal(listed.id, 2);
+      assert.equal(listed.result.tools.length, 5);
+      child.stdin.end();
+      assert.equal((await exit)[0], 0);
+    } finally {
+      lines.close();
+      child.kill();
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);

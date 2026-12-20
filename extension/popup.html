@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="stylesheet" href="popup.css" />
+    <title>Codex Browser Bridge</title>
+  </head>
+  <body>
+    <header>
+      <span class="eyebrow">LOCAL MCP CONNECTION</span>
+      <h1>Browser Bridge</h1>
+      <p id="status" role="status">Checking connection…</p>
+    </header>
+    <p id="error" role="alert" hidden></p>
+    <section class="toolbar">
+      <button id="connect">Connect</button
+      ><button id="disconnect" class="secondary">Disconnect</button>
+    </section>
+    <section>
+      <h2>Shared tabs</h2>
+      <p>
+        Only tabs you share are visible to your agent. Access expires after 15
+        minutes or navigation.
+      </p>
+      <button id="share">Share this tab</button
+      ><button id="revoke" class="secondary">Stop sharing all</button>
+      <p id="sharing-status" role="status"></p>
+      <ul id="grants"></ul>
+    </section>
+    <section id="approval" hidden>
+      <span class="eyebrow">YOUR APPROVAL</span>
+      <h2>Requested action</h2>
+      <p id="action"></p>
+      <p id="destination"></p>
+      <textarea
+        id="value"
+        readonly
+        hidden
+        aria-label="Exact replacement text"
+      ></textarea>
+      <p id="expires"></p>
+      <button id="approve">Approve once</button
+      ><button id="reject" class="secondary">Reject</button>
+    </section>
+    <footer>
+      Start the MCP server before connecting. Badge “1” means an action needs
+      your approval here.
+    </footer>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

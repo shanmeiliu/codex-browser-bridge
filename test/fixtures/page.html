@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><title>Browser Bridge acceptance fixture</title>
+  <style>
+    body {
+      font: 18px/1.6 system-ui;
+      max-width: 650px;
+      margin: 70px auto;
+      color: #203e37;
+    }
+    input,
+    button {
+      font: inherit;
+      padding: 8px;
+    }
+    button {
+      margin-left: 8px;
+    }
+    output {
+      display: block;
+      margin-top: 20px;
+    }
+  </style>
+  <h1>Browser Bridge fixture</h1>
+  <p>This page submits nothing and contacts no external service.</p>
+  <label>Message <input id="message" aria-label="Message" /></label
+  ><button id="show">Show message</button
+  ><output id="result">No action yet.</output>
+  <script>
+    document.getElementById("show").onclick = () =>
+      (document.getElementById("result").textContent =
+        document.getElementById("message").value);
+  </script>
+</html>

@@ -1,0 +1,215 @@
+# Codex Browser Bridge
+
+A small Chrome extension and local MCP server that let Codex CLI read a tab you
+choose to share and request clicks/text entry that you approve in the extension.
+It works with your existing Chrome profile through Chrome's native messaging;
+there is no hosted bridge, model API key or desktop-app requirement.
+
+**Early prototype.** Main-frame DOM text and ordinary controls work; this is
+not complete Claude-extension parity or a finished Colab automation tool.
+No code has been installed in your Chrome profile merely by creating this repo.
+
+## What it does
+
+- Connects an official SDK MCP stdio server to an MV3 Chrome extension.
+- Lists only explicitly shared tabs; reads bounded page text/control snapshots.
+- Requests a click or text replacement using snapshot/element IDs.
+- Shows each requested mutation in the popup; requires your approval to execute.
+- Revokes sharing on navigation/reload, close, disconnect or 15-minute expiry.
+- Keeps one request active at a time; no unbounded action queue.
+
+No cookies, browser history, password extraction, `debugger` access, broad
+website permissions or arbitrary JavaScript evaluation. Page content is
+untrusted input and can still contain private information: share only the
+intended tab. Results enter the MCP client's context/model-provider workflow.
+
+## Requirements
+
+- Chrome 116+ on macOS or Linux; Node.js 24+.
+- Codex CLI or another local stdio MCP client.
+- Local development installation using Chrome's **Load unpacked**.
+
+Inspired by the user's local Hiremind Agent's MV3/activeTab extension pattern.
+No Hiremind files or business logic were copied or modified. See the
+[implementation plan](docs/plan.md) and [architecture](docs/architecture.md).
+
+## Install locally
+
+### 1. Install Node dependencies
+
+```bash
+cd /Users/charmaineliu/Documents/codex-browser-bridge
+npm ci
+npm run check
+npm test
+```
+
+There is no bundler or extension build step. The `extension/` folder is the
+unpacked extension. Runtime dependencies are the official MCP server SDK and
+Zod; client SDK/jsdom/Playwright are development dependencies.
+
+### 2. Load the extension
+
+Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**,
+and select this repository's `extension/` directory. Pin **Codex Browser Bridge**.
+Copy its 32-character extension ID from that page.
+
+### 3. Preview, then register its native host
+
+Replace `YOUR_EXTENSION_ID` with that exact ID:
+
+```bash
+npm run setup -- --extension-id YOUR_EXTENSION_ID
+```
+
+Default behavior is **preview only**. It prints the launcher, manifest paths
+and MCP command without writing files or editing Codex settings. Review it,
+then explicitly install:
+
+```bash
+npm run setup -- --extension-id YOUR_EXTENSION_ID --install
+```
+
+Installation creates two user-level files: the native-host launcher under
+`~/.local/share/codex-browser-bridge/` and a Chrome native-host manifest under
+`~/Library/Application Support/Google/Chrome/NativeMessagingHosts/` on macOS
+(or `~/.config/google-chrome/NativeMessagingHosts/` on Linux). The manifest
+allows only this extension ID. No administrator privileges are required. The
+installer refuses overwriting different existing files.
+
+Do this after placing the repository at its final location. Moving it or
+changing Node's executable location requires reviewing/recreating registration.
+Only normal Google Chrome is covered by this installer; other Chromium browser
+registration paths and Windows support are future work.
+
+### 4. Configure the MCP server for your CLI
+
+Official OpenAI documentation supports local stdio servers and trusted-project
+MCP configuration: [MCP configuration](https://learn.chatgpt.com/docs/extend/mcp).
+A project-scoped configuration avoids changing your user-wide defaults.
+
+In the **trusted project where you use Codex**, merge this table into its
+`.codex/config.toml`; do not replace existing configuration. Adjust the absolute
+path for your machine, and use the exact Node executable printed by setup if
+`node` is unavailable in the CLI's PATH:
+
+```toml
+[mcp_servers.browser_bridge]
+command = "node"
+args = ["/Users/charmaineliu/Documents/codex-browser-bridge/src/server.mjs"]
+tool_timeout_sec = 90
+```
+
+Restart Codex in that project and use `/mcp` to check the server. Codex starts
+the server; do not run a second `npm start` server on the same socket. This
+repository does not automatically edit any Codex configuration.
+
+Alternatively, user-wide registration is an explicit opt-in command:
+
+```bash
+codex mcp add browser-bridge -- node /Users/charmaineliu/Documents/codex-browser-bridge/src/server.mjs
+```
+
+That command changes your user-level MCP configuration. For interactive
+approval, also configure that server's `tool_timeout_sec = 90` so the client
+allows the 60-second approval window. Use either configuration approach,
+not duplicate entries launching competing servers.
+
+### 5. Connect and share a tab
+
+Once the CLI server is running, click the extension icon and **Connect**. On
+the intended page, open the popup again and click **Share this tab**. That
+explicit browser interaction supplies Chrome's temporary `activeTab` access.
+
+Ask Codex to call `browser_status`, then `browser_list_tabs` and
+`browser_read_tab` for the returned grant ID. No special `@Chrome` integration
+or desktop extension is involved: these are ordinary MCP tools in the CLI.
+
+A click/fill request sets badge **1**. Open the popup, inspect the target and
+exact text, then **Approve once** or **Reject** within 60 seconds. A completed
+mutation consumes its snapshot, so the agent must read again before another
+action. Navigation/reload requires sharing the new document again.
+
+## Test on a harmless page first
+
+```bash
+node scripts/fixture.mjs
+```
+
+Open the printed local URL in Chrome and share it. Suggested Codex task:
+
+> Use browser_bridge to read the tab I shared. Request filling “Message” with
+> “Hello from Codex”, wait for my approval, read again, then request clicking
+> “Show message” and wait for approval. Read the resulting page text.
+
+Reject the first request once to check that nothing changes. Then approve a
+fresh request. Confirm that revoking access or reloading the tab makes further
+reads fail until it is shared again. No credentials or external service needed.
+
+## MCP tools and limits
+
+| Tool                | Behavior                                                               |
+| ------------------- | ---------------------------------------------------------------------- |
+| `browser_status`    | Connection status without reading page data                            |
+| `browser_list_tabs` | Metadata for user-shared tabs only                                     |
+| `browser_read_tab`  | Main-frame text, current snapshot ID and eligible controls             |
+| `browser_click`     | Request a click; explicit popup approval required                      |
+| `browser_fill`      | Request replacement text in a normal input/textarea; approval required |
+
+Eight shared tabs maximum. Read output is bounded to 50,000 text characters
+and 100 controls, trimmed further to 200,000 UTF-8 JSON bytes when needed;
+framed messages are capped at 256 KiB. Fill text is capped
+at 10,000 characters. One native connection/MCP server at a time; broker
+requests time out after 65 seconds. Cancellation disconnects the bridge and
+clears grants/pending approvals. An already approved/started action cannot be
+rolled back by cancelling its response; inspect the page before retrying.
+
+## Development and checks
+
+```bash
+npm run check
+npm test
+# Optional actual Chromium DOM smoke, using a disposable profile:
+npx playwright install chromium
+npm run test:browser
+```
+
+The browser smoke test adds **fixture-only** host access to a temporary copy
+and simulates its native port; the shipped manifest remains `activeTab` only.
+The separate integration test exercises the actual MCP server, Unix socket and
+native host process with a simulated extension. Together these tests do not
+replace manually checking real Chrome native-host registration and toolbar
+permission grants. See [validation](docs/validation.md) for actual results.
+
+Tests use no Google account or live Colab notebook. Screenshots go to ignored
+`artifacts/`. CI runs syntax/manifest checks and ordinary tests; real-browser
+installation/acceptance remains separate.
+
+## Troubleshooting and removal
+
+- **Native host not found / exited:** verify the extension ID and previewed
+  registration paths; start the MCP server before connecting. Chrome launches
+  the host using the Node executable recorded at installation.
+- **Cannot start bridge / address in use:** only one MCP instance can run.
+  Stop the existing session first. After an unclean crash, inspect whether
+  another process still uses `~/.local/share/codex-browser-bridge/bridge.sock`
+  (for example, `lsof` that exact path). Remove only a confirmed stale socket.
+  The bridge deliberately does not unlink another process's endpoint.
+- **Snapshot changed / page inaccessible:** read again, or share the current
+  document again after a reload/navigation. Chrome-restricted pages and
+  incognito tabs are intentionally unsupported.
+- **Click/fill does not drive the site:** only ordinary main-frame controls
+  are supported. Canvas editors, shadow roots, frames, trusted-user-gesture
+  APIs, file uploads, keyboard shortcuts and dropdown selection are future
+  work. Do not assume a Colab notebook editor works yet.
+- **Remove:** stop the Codex session, disconnect/remove the extension at
+  `chrome://extensions`, and remove the exact native manifest/launcher printed
+  by setup after reviewing their paths. Remove the MCP table/registration you
+  added. Keep the source tree if you want to continue development.
+
+## Next milestone
+
+Complete real-profile installation/acceptance, then inspect Colab's actual
+notebook UI before adding navigation, frames, editor/keyboard or upload tools.
+WeightForge's CUDA probe is separate work; this extension alone does not turn
+its Apple Metal backend into a Colab-compatible NVIDIA backend.

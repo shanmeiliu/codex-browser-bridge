@@ -1,0 +1,28 @@
+{
+  "name": "codex-browser-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Selected-tab browser access for local MCP clients, using Chrome native messaging.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "check": "node scripts/check.mjs && prettier --check .",
+    "test": "node --test test/*.test.mjs",
+    "setup": "node scripts/setup.mjs",
+    "test:browser": "node test/chromium.e2e.mjs",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "jsdom": "^27.0.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Codex Browser Bridge",
+  "version": "0.1.0",
+  "description": "Share a selected tab with a local MCP client and approve browser actions.",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Codex Browser Bridge"
+  }
+}
