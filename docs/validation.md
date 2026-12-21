@@ -64,7 +64,10 @@ and cancelled the runtime settings dialog. The UI reported a connected T4.
 The settings dialog was readable across 160 open roots with no scan limit hit.
 Its opening request returned an error despite the dialog appearing; explicit
 partial-dispatch metadata was added afterward and validated in disposable
-Chromium, with a live recheck still pending. Editor input, CUDA toolchain
+Chromium. A live recheck after reloading confirmed `requiresInspection: true`
+with `mousedown`/`mouseup` dispatched, and a fresh read verified the open
+dialog across 165 roots without truncation. Approved Cancel and another read
+confirmed the dialog closed while the GPU stayed connected. Editor input, CUDA toolchain
 checks and WeightForge GPU inference remain unverified. No model download was
 performed. See [page inspection](page-inspection.md) for findings and scope.
 

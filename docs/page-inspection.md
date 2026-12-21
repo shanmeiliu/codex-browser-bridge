@@ -162,9 +162,12 @@ an approved bridge action, and the runtime dialog was subsequently readable
 with 160 open roots and no limits reached. The dialog-opening request returned
 an error despite visibly opening the dialog; the new partial-dispatch result
 addresses that ambiguous outcome and is tested with a disposable menu that
-removes itself on mouseup. This final result-reporting change still needs a
-live Colab recheck after reloading. An approved Cancel closed the dialog without
-saving runtime changes.
+removes itself on mouseup. A live recheck after reloading also returned
+`completed: false`, `requiresInspection: true` and `dispatchedEvents` containing
+`mousedown`, `mouseup`. The subsequent read confirmed the runtime dialog was
+open, with 165 roots and no scan limits reached. An approved Cancel closed it;
+a follow-up read confirmed the dialog was absent and the GPU runtime was
+still connected. No settings were saved.
 
 After manual runtime selection and an approved Connect click, a live read
 reported `Connected to Python 3 Google Compute Engine backend (GPU)` and

@@ -199,9 +199,11 @@ On an explicitly shared notebook, the updated click sequence opened the Runtime
 menu, and a subsequent read captured the runtime settings dialog across 160
 open roots without truncation. The dialog-opening action returned an error
 despite opening it; this prompted explicit partial-dispatch results, now covered
-by disposable-browser tests. The new partial-result reporting still needs a
-live Colab recheck after reloading. Cancel closed the dialog without changing
-runtime settings. Colab's UI reported a connected T4 GPU runtime.
+by disposable-browser tests. After reloading, a live Colab recheck returned
+`completed: false`, `requiresInspection: true` and dispatched events
+`mousedown`, `mouseup`; reading again confirmed the dialog had opened across
+165 open roots without truncation. Cancel closed it, and a follow-up read
+confirmed the GPU runtime remained connected. Colab's UI reported a T4.
 
 **Notebook source editing and code execution are not yet verified.** A textarea
 labelled Editor content does not establish that ordinary-field fill updates the
