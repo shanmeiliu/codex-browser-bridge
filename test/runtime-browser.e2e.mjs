@@ -26,10 +26,23 @@ for (const runtime of ["node", "rust"]) {
   // solely to this disposable extension copy, never the real manifest.
   manifest.host_permissions = ["http://127.0.0.1/*"];
   await writeFile(join(extension, "manifest.json"), JSON.stringify(manifest));
-  const fixture = await readFile("test/fixtures/page.html", "utf8");
-  const httpServer = http.createServer((_request, response) => {
+  const crossServer = http.createServer((_request, response) => {
     response.setHeader("Content-Type", "text/html");
-    response.end(fixture);
+    response.end("<button>NEVER_READ_CROSS_ORIGIN</button>");
+  });
+  crossServer.listen(0, "127.0.0.1");
+  await once(crossServer, "listening");
+  const components = (
+    await readFile("test/fixtures/components.html", "utf8")
+  ).replace("__CROSS_PORT__", crossServer.address().port);
+  const fixture = (await readFile("test/fixtures/page.html", "utf8")).replace(
+    "</html>",
+    components + "</html>",
+  );
+  const frameFixture = await readFile("test/fixtures/frame.html", "utf8");
+  const httpServer = http.createServer((request, response) => {
+    response.setHeader("Content-Type", "text/html");
+    response.end(request.url.startsWith("/frame") ? frameFixture : fixture);
   });
   httpServer.listen(0, "127.0.0.1");
   await once(httpServer, "listening");
@@ -137,7 +150,7 @@ for (const runtime of ["node", "rust"]) {
     await page.bringToFront();
     const shared = await ui({ type: "SHARE_ACTIVE" });
     assert.equal(shared.ok, true, shared.error);
-    const grantId = shared.result.grants[0].id;
+    let grantId = shared.result.grants[0].id;
     assert.equal(unwrap(await call("browser_list_tabs"))[0].grantId, grantId);
     const read = async () =>
       unwrap(await call("browser_read_tab", { grantId }));
@@ -194,12 +207,204 @@ for (const runtime of ["node", "rust"]) {
         "Hello from the bridge",
       ),
     );
+    snapshot = await read();
+    assert.ok(snapshot.text.includes("Visible shadow paragraph"));
+    assert.ok(snapshot.text.includes("Visible frame paragraph"));
+    assert.ok(!JSON.stringify(snapshot).includes("NEVER_READ"));
+    assert.ok(!JSON.stringify(snapshot).includes("private=query"));
+    assert.equal(
+      snapshot.diagnostics.frames.filter(
+        (frame) => frame.status === "accessible",
+      ).length,
+      1,
+    );
+    assert.equal(
+      snapshot.diagnostics.frames.filter(
+        (frame) => frame.status === "inaccessible",
+      ).length,
+      1,
+    );
+    assert.ok(snapshot.diagnostics.openShadowRoots >= 4);
+    assert.ok(
+      snapshot.elements.some(
+        (e) => e.label === "GPU settings" && e.role === "menuitem",
+      ),
+    );
+    let target = snapshot.elements.find((e) => e.label === "GPU settings");
+    result = call("browser_click", {
+      grantId,
+      snapshotId: snapshot.snapshotId,
+      elementId: target.id,
+    });
+    approval = await pending();
+    assert.equal(
+      await page.locator("#shadow-result").innerText(),
+      "No shadow action",
+    );
+    await ui({ type: "APPROVE", id: approval.id });
+    const menuOutcome = unwrap(await result);
+    assert.equal(menuOutcome.completed, false);
+    assert.equal(menuOutcome.requiresInspection, true);
+    assert.deepEqual(menuOutcome.dispatchedEvents, ["mousedown", "mouseup"]);
+    assert.equal(
+      await page.locator("#shadow-result").innerText(),
+      "Menu mouseup complete",
+    );
+    // Reset only the disposable fixture for the existing stale-host checks.
+    await page.locator("#shadow-result").evaluate((node) => {
+      node.textContent = "No shadow action";
+    });
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "Shadow query");
+    assert.ok(target?.fillable);
+    result = call("browser_fill", {
+      grantId,
+      snapshotId: snapshot.snapshotId,
+      elementId: target.id,
+      text: "Shadow value",
+    });
+    approval = await pending();
+    assert.equal(
+      await page.locator("#shadow-panel input").first().inputValue(),
+      "",
+    );
+    await ui({ type: "APPROVE", id: approval.id });
+    unwrap(await result);
+    assert.equal(
+      await page.locator("#shadow-panel input").first().inputValue(),
+      "Shadow value",
+    );
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "Slotted action");
+    assert.ok(target);
+    result = call("browser_click", {
+      grantId,
+      snapshotId: snapshot.snapshotId,
+      elementId: target.id,
+    });
+    approval = await pending();
+    // Hiding a containing host after the snapshot must prevent execution.
+    await page.locator("#shadow-panel").evaluate((node) => {
+      node.style.opacity = "0";
+    });
+    await ui({ type: "APPROVE", id: approval.id });
+    assert.equal((await result).isError, true);
+    assert.equal(
+      await page.locator("#shadow-result").innerText(),
+      "No shadow action",
+    );
+    await page.locator("#shadow-panel").evaluate((node) => {
+      node.style.opacity = "";
+    });
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "Slotted action");
+    result = call("browser_click", {
+      grantId,
+      snapshotId: snapshot.snapshotId,
+      elementId: target.id,
+    });
+    approval = await pending();
+    await ui({ type: "APPROVE", id: approval.id });
+    unwrap(await result);
+    assert.equal(
+      await page.locator("#shadow-result").innerText(),
+      "Shadow action complete",
+    );
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "Frame query");
+    assert.ok(target?.fillable && target.frameId && target.frameUrl);
+    result = call("browser_fill", {
+      grantId,
+      snapshotId: snapshot.snapshotId,
+      elementId: target.id,
+      text: "Frame value",
+    });
+    approval = await pending();
+    assert.equal(
+      approval.url,
+      `http://127.0.0.1:${httpServer.address().port}/frame`,
+    );
+    assert.equal(
+      await page.frameLocator("#child").locator("input").first().inputValue(),
+      "",
+    );
+    await ui({ type: "APPROVE", id: approval.id });
+    unwrap(await result);
+    assert.equal(
+      await page.frameLocator("#child").locator("input").first().inputValue(),
+      "Frame value",
+    );
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "Frame action");
+    result = call("browser_click", {
+      grantId,
+      snapshotId: snapshot.snapshotId,
+      elementId: target.id,
+    });
+    approval = await pending();
+    await ui({ type: "APPROVE", id: approval.id });
+    unwrap(await result);
+    assert.equal(
+      await page.frameLocator("#child").locator("#frame-result").innerText(),
+      "Frame action complete",
+    );
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "Frame action");
+    result = call("browser_click", {
+      grantId,
+      snapshotId: snapshot.snapshotId,
+      elementId: target.id,
+    });
+    approval = await pending();
+    await page
+      .frameLocator("#child")
+      .locator("body")
+      .evaluate(() => {
+        history.pushState({}, "", "/frame?route=changed");
+        document.querySelector("#frame-result").textContent = "Route changed";
+      });
+    await ui({ type: "APPROVE", id: approval.id });
+    assert.equal((await result).isError, true);
+    assert.equal(
+      await page.frameLocator("#child").locator("#frame-result").innerText(),
+      "Route changed",
+    );
+    // Chrome may report a whole-tab update for this subframe route change.
+    // Preserve conservative revocation; explicitly reshare in this fixture.
+    if (!(await ui({ type: "STATE" })).result.grants.length) {
+      await page.bringToFront();
+      const reshared = await ui({ type: "SHARE_ACTIVE" });
+      assert.equal(reshared.ok, true, reshared.error);
+      grantId = reshared.result.grants[0].id;
+    }
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "Frame action");
+    result = call("browser_click", {
+      grantId,
+      snapshotId: snapshot.snapshotId,
+      elementId: target.id,
+    });
+    approval = await pending();
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const frame = document.querySelector("#child");
+          frame.addEventListener("load", resolve, { once: true });
+          frame.src = "/frame?replaced=true";
+        }),
+    );
+    await ui({ type: "APPROVE", id: approval.id });
+    assert.equal((await result).isError, true);
+    assert.equal(
+      await page.frameLocator("#child").locator("#frame-result").innerText(),
+      "No frame action",
+    );
     await page.reload();
     assert.equal((await call("browser_read_tab", { grantId })).isError, true);
     assert.equal((await ui({ type: "STATE" })).result.grants.length, 0);
     assert.ifError(relayError);
     console.log(
-      `${runtime}: real DOM read, rejection, approved fill/click and reload revocation passed through actual MCP server and native host. Chrome native port adapted by Playwright.`,
+      `${runtime}: main DOM, nested open roots, slots, menu roles and same-origin frame fill passed; hidden hosts, navigated frames and cross-origin content stayed blocked. Approval/rejection and reload revocation passed. Chrome native port adapted by Playwright.`,
     );
   } finally {
     stopping = true;
@@ -209,6 +414,7 @@ for (const runtime of ["node", "rust"]) {
     await nativeExit?.catch(() => {});
     await context?.close();
     await new Promise((resolve) => httpServer.close(resolve));
+    await new Promise((resolve) => crossServer.close(resolve));
     await rm(root, { recursive: true, force: true });
   }
 }

@@ -31,7 +31,7 @@ model-provider API: no OpenAI API key, hosted LLM service or server is required.
 - User-owned Unix socket between MCP process and native host; no TCP listener,
   localhost HTTP endpoint, public tunnel or remote browser profile.
 - Popup: connect, share current tab, revoke/disconnect, review pending action.
-- MCP tools: status, list shared tabs, read main-frame text/control snapshot,
+- MCP tools: status, list shared tabs, read shared-document text/control snapshot,
   request click, request fill of an ordinary text field.
 - Access bound to Chrome document IDs; navigation/reload/close/disconnect/
   expiry revoke it. Explicit share lasts at most 15 minutes, eight tabs maximum.
@@ -62,9 +62,11 @@ password reading, history enumeration or hidden access to unshared tabs.
 ## Milestone 3: Colab-specific usability
 
 Inspect Colab's actual DOM and editing controls before promising automation.
-Plan navigation, iframe/shadow-root support, notebook editor text/keyboard
+Open-root traversal and same-origin frames are now implemented and covered by
+local fixtures; the public Colab homepage's open roots are readable. Plan
+navigation, cross-origin frame consent, notebook editor text/keyboard
 interaction, file upload and long-running runtime status as separate features.
-The current main-frame DOM prototype does not implement these. Notebook-cell
+The current prototype does not implement those remaining capabilities. Notebook-cell
 execution is a consequential action; keep explicit approval and accurate
 operation reporting. Prepare the separate WeightForge CUDA prototype before
 claiming a Colab GPU test. The current Metal experiment is not a CUDA build.
@@ -84,7 +86,7 @@ claiming a Colab GPU test. The current Metal experiment is not a CUDA build.
 
 The implementation supports local macOS/Linux Chrome and Node 24+. Windows,
 Firefox, incognito, restricted browser pages, file URLs, cross-origin frames,
-canvas-only interfaces and shadow DOM are not supported. Only one MCP server
+canvas-only interfaces and closed shadow roots are not supported. Only one MCP server
 and native Chrome connection are supported at a time. No background queue or
 claim of complete Claude-extension feature parity.
 

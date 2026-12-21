@@ -58,6 +58,64 @@ test("fill dispatches input events and invalidates the snapshot", () => {
   );
   dom.window.close();
 });
+
+test("click sends one bounded mouse sequence for custom menu controls", () => {
+  const { dom, run } = fixture();
+  const menu = dom.window.document.createElement("div");
+  menu.setAttribute("role", "menuitem");
+  menu.textContent = "Runtime settings";
+  dom.window.document.body.append(menu);
+  const events = [];
+  for (const type of ["mousedown", "mouseup", "click"]) {
+    menu.addEventListener(type, (event) => {
+      events.push([event.type, event.isTrusted, event.bubbles, event.composed]);
+    });
+  }
+  const snapshot = run("read");
+  const target = snapshot.elements.find((e) => e.label === "Runtime settings");
+  run("click", { snapshotId: snapshot.snapshotId, elementId: target.id });
+  assert.deepEqual(events, [
+    ["mousedown", false, true, true],
+    ["mouseup", false, true, true],
+    ["click", false, true, true],
+  ]);
+  dom.window.close();
+});
+
+test("a target changed by mousedown is not clicked or replayed", () => {
+  const { dom, run } = fixture();
+  const button = dom.window.document.querySelector("#go");
+  let clicks = 0;
+  button.addEventListener("mousedown", () => button.remove());
+  button.addEventListener("click", () => clicks++);
+  const snapshot = run("read");
+  const params = { snapshotId: snapshot.snapshotId, elementId: "e2" };
+  const outcome = run("click", params);
+  assert.equal(outcome.completed, false);
+  assert.equal(outcome.requiresInspection, true);
+  assert.deepEqual(Array.from(outcome.dispatchedEvents), ["mousedown"]);
+  assert.equal(clicks, 0);
+  assert.throws(() => run("click", params), /Stale/);
+  dom.window.close();
+});
+
+test("component-heavy pages exceed the former root limit but stay bounded", () => {
+  const { dom, run } = fixture();
+  const doc = dom.window.document;
+  for (let i = 0; i < 513; i++) {
+    const host = doc.createElement("test-control");
+    doc.body.append(host);
+    host.attachShadow({ mode: "open" }).innerHTML =
+      i === 150 ? "<button>Runtime dialog</button>" : "<span>Component</span>";
+  }
+  const snapshot = run("read");
+  assert.ok(snapshot.elements.some((e) => e.label === "Runtime dialog"));
+  assert.equal(snapshot.diagnostics.openShadowRoots, 512);
+  assert.ok(snapshot.diagnostics.limitsReached.includes("boundaries"));
+  assert.ok(snapshot.truncated);
+  assert.ok(Buffer.byteLength(JSON.stringify(snapshot)) <= 200_000);
+  dom.window.close();
+});
 test("detached, relabelled and newly sensitive controls cannot be acted on", () => {
   for (const mutate of [
     (node) => node.remove(),
@@ -98,5 +156,89 @@ test("large Unicode pages and long link metadata stay within native message budg
   const snapshot = run("read");
   assert.equal(snapshot.truncated, true);
   assert.ok(Buffer.byteLength(JSON.stringify(snapshot)) <= 200_000);
+  dom.window.close();
+});
+
+test("nested open roots, slots and menu roles produce usable snapshot targets", () => {
+  const { dom, run } = fixture();
+  const host = dom.window.document.createElement("test-panel");
+  dom.window.document.body.append(host);
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML =
+    '<style>NEVER_READ_STYLE</style><p>Shadow paragraph</p><input aria-label="Shadow query"><slot-button>Slotted action</slot-button><div role="menuitem">GPU settings</div><input type="password" value="NEVER_READ_PASSWORD">';
+  root.querySelector("slot-button").attachShadow({ mode: "open" }).innerHTML =
+    "<button><slot></slot></button>";
+  const snapshot = run("read");
+  assert.ok(snapshot.text.includes("Shadow paragraph"));
+  assert.ok(!JSON.stringify(snapshot).includes("NEVER_READ"));
+  assert.ok(snapshot.elements.some((e) => e.label === "Slotted action"));
+  assert.ok(
+    snapshot.elements.some(
+      (e) => e.label === "GPU settings" && e.role === "menuitem",
+    ),
+  );
+  const field = snapshot.elements.find((e) => e.label === "Shadow query");
+  run("fill", {
+    snapshotId: snapshot.snapshotId,
+    elementId: field.id,
+    text: "shadow value",
+  });
+  assert.equal(root.querySelector("input").value, "shadow value");
+  assert.equal(snapshot.diagnostics.openShadowRoots, 2);
+  dom.window.close();
+});
+
+test("hidden, inert or replaced shadow hosts invalidate captured targets", () => {
+  for (const mutate of [
+    (host) => {
+      host.style.opacity = "0";
+    },
+    (host) => host.setAttribute("inert", ""),
+    (host) => host.replaceWith(host.cloneNode()),
+  ]) {
+    const { dom, run } = fixture();
+    const host = dom.window.document.createElement("test-panel");
+    dom.window.document.body.append(host);
+    host.attachShadow({ mode: "open" }).innerHTML =
+      "<button>Shadow action</button>";
+    const snapshot = run("read");
+    const button = snapshot.elements.find((e) => e.label === "Shadow action");
+    mutate(host);
+    assert.throws(
+      () =>
+        run("click", { snapshotId: snapshot.snapshotId, elementId: button.id }),
+      /changed/i,
+    );
+    assert.ok(!run("read").elements.some((e) => e.label === "Shadow action"));
+    dom.window.close();
+  }
+});
+
+test("closed roots are not traversed and snapshot scan limits are reported", () => {
+  const { dom, run } = fixture();
+  const doc = dom.window.document;
+  const closed = doc.createElement("closed-panel");
+  doc.body.append(closed);
+  closed.attachShadow({ mode: "closed" }).innerHTML =
+    "<button>NEVER_READ_CLOSED</button>";
+  for (let i = 0; i < 105; i++) {
+    const button = doc.createElement("button");
+    button.textContent = `Extra ${i}`;
+    doc.body.append(button);
+  }
+  let parent = doc.body;
+  for (let i = 0; i < 270; i++) {
+    const child = doc.createElement("div");
+    parent.append(child);
+    parent = child;
+  }
+  parent.textContent = "NEVER_READ_TOO_DEEP";
+  const snapshot = run("read");
+  assert.equal(snapshot.elements.length, 100);
+  assert.ok(snapshot.truncated);
+  assert.ok(snapshot.diagnostics.limitsReached.includes("controls"));
+  assert.ok(snapshot.diagnostics.limitsReached.includes("depth"));
+  assert.ok(!JSON.stringify(snapshot).includes("NEVER_READ"));
+  assert.ok(snapshot.diagnostics.visitedNodes <= 20_000);
   dom.window.close();
 });

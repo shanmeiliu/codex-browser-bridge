@@ -7,7 +7,8 @@ choose to share and request clicks/text entry that you approve in the extension.
 It works with your existing Chrome profile through Chrome's native messaging;
 there is no hosted bridge, model API key or desktop-app requirement.
 
-**Early prototype.** Main-frame DOM text and ordinary controls work; this is
+**Early prototype.** DOM text and ordinary controls, including open shadow roots
+and same-origin frames, are supported; this is
 not complete Claude-extension parity or a finished Colab automation tool.
 No code has been installed in your Chrome profile merely by creating this repo.
 
@@ -164,7 +165,7 @@ reads fail until it is shared again. No credentials or external service needed.
 | ------------------- | ---------------------------------------------------------------------- |
 | `browser_status`    | Connection status without reading page data                            |
 | `browser_list_tabs` | Metadata for user-shared tabs only                                     |
-| `browser_read_tab`  | Main-frame text, current snapshot ID and eligible controls             |
+| `browser_read_tab`  | Visible text, open roots/same-origin frames, controls and diagnostics  |
 | `browser_click`     | Request a click; explicit popup approval required                      |
 | `browser_fill`      | Request replacement text in a normal input/textarea; approval required |
 
@@ -176,6 +177,38 @@ requests time out after 65 seconds. Cancellation disconnects the bridge and
 clears grants/pending approvals. An already approved/started action cannot be
 rolled back by cancelling its response; inspect the page before retrying.
 
+The reader reports open-shadow-root counts, accessible/inaccessible frames and
+scan-limit diagnostics. See [page inspection](docs/page-inspection.md) for
+context validation, resource bounds and the remaining Colab limitations.
+
+Clicks dispatch a fixed synthetic `mousedown`, `mouseup`, then `click`
+sequence, checking the captured target between events. If an earlier event
+removes or changes the target (for example, a menu closes), dispatch stops and
+returns `completed: false`, `requiresInspection: true` and `dispatchedEvents`.
+Read the page before deciding what happened; do not automatically retry.
+Even `completed: true` confirms dispatch, not application success or a trusted
+browser gesture. Each action still requires individual approval.
+
+The reader traverses up to 512 open shadow roots and 20,000 nodes, with at most
+16 nested shadow/frame boundaries. It reports truncation rather than silently
+claiming a complete page. Large panels can still consume the text/control budget.
+
+### Colab acceptance status
+
+On an explicitly shared notebook, the updated click sequence opened the Runtime
+menu, and a subsequent read captured the runtime settings dialog across 160
+open roots without truncation. The dialog-opening action returned an error
+despite opening it; this prompted explicit partial-dispatch results, now covered
+by disposable-browser tests. The new partial-result reporting still needs a
+live Colab recheck after reloading. Cancel closed the dialog without changing
+runtime settings. Colab's UI reported a connected T4 GPU runtime.
+
+**Notebook source editing and code execution are not yet verified.** A textarea
+labelled Editor content does not establish that ordinary-field fill updates the
+editor's stored code. No CUDA environment check, model download or WeightForge
+GPU benchmark has run through the bridge. See the
+[findings and editor-input plan](docs/page-inspection.md).
+
 ## Development and checks
 
 ```bash
@@ -184,6 +217,9 @@ npm test
 # Optional actual Chromium DOM smoke, using a disposable profile:
 npx playwright install chromium
 npm run test:browser
+# Full browser DOM checks through both local runtimes (build Rust first):
+cargo build --release --manifest-path rust/Cargo.toml --locked
+node test/runtime-browser.e2e.mjs
 ```
 
 The browser smoke test adds **fixture-only** host access to a temporary copy
@@ -210,8 +246,9 @@ installation/acceptance remains separate.
 - **Snapshot changed / page inaccessible:** read again, or share the current
   document again after a reload/navigation. Chrome-restricted pages and
   incognito tabs are intentionally unsupported.
-- **Click/fill does not drive the site:** only ordinary main-frame controls
-  are supported. Canvas editors, shadow roots, frames, trusted-user-gesture
+- **Click/fill does not drive the site:** ordinary controls in the main document,
+  open shadow roots and accessible same-origin frames are supported. Closed
+  roots, cross-origin frames, canvas editors, trusted-user-gesture
   APIs, file uploads, keyboard shortcuts and dropdown selection are future
   work. Do not assume a Colab notebook editor works yet.
 - **Remove:** stop the Codex session, disconnect/remove the extension at
@@ -221,8 +258,9 @@ installation/acceptance remains separate.
 
 ## Next milestone
 
-Complete real-profile installation/acceptance, then inspect Colab's actual
-notebook UI before adding navigation, frames, editor/keyboard or upload tools.
+Implement bounded, approval-gated editor input and verify the editor's stored
+source before a separate execution request. Extend disposable-editor tests and
+then validate a harmless cell in an explicitly shared Colab notebook.
 WeightForge's CUDA probe is separate work; this extension alone does not turn
 its Apple Metal backend into a Colab-compatible NVIDIA backend.
 

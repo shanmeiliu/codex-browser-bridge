@@ -3,18 +3,24 @@
 Local checks on 2026-12-20: Apple M3, macOS 26.6.1 arm64, Node 24.14.1,
 Chrome for Testing 161.0.8219.4 through Playwright. The official MCP server
 and client SDK packages are pinned to 2.6.0; exact transitive versions are in
-`package-lock.json`. No Gmail or Colab automation was tested.
+`package-lock.json`. Automated tests use disposable profiles. Separately,
+user-approved actions were checked on an explicitly shared Colab notebook;
+no Gmail access or notebook code execution was tested.
 
 ## Checks
 
 - `npm run check`: JavaScript syntax and extension manifest boundary checks.
-- `npm test`: 16 tests passed, covering framing/parser validation, private Unix socket permissions,
+- `npm test`: 22 tests passed, covering framing/parser validation, private Unix socket permissions,
   bounded requests, response correlation, timeout/cancellation, refusal to
   replace active sockets, real SDK tool discovery, legacy MCP stdio discovery,
   native-host framing round trip, actual MCP-client cancellation disconnect, tab grant/action policy, approval/rejection,
   navigation revocation, DOM control filtering, stale-target rejection and
   input events and large Unicode/long-link snapshot byte bounds, setup previews,
   registration replacement refusal and SIGTERM/EOF socket cleanup.
+  The additional inspection tests cover nested roots, slotted labels, menu
+  roles, hidden/inert/replaced hosts, closed-root exclusion and scan limits.
+  Mouse event ordering, partial-dispatch replay prevention and the expanded
+  512-root budget also have regression coverage.
 - `npm run setup -- --extension-id aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`: dry-run
   with an explicitly fake ID. Printed expected user-level launcher/manifest
   and MCP command without writing any registration or configuration.
@@ -22,6 +28,20 @@ and client SDK packages are pinned to 2.6.0; exact transitive versions are in
   extension, reads an HTTP fixture using document-specific script injection,
   waits for approval before text replacement/click, checks rendered output,
   excludes password and invisible controls, revokes on reload and renders popup.
+- `test/runtime-browser.e2e.mjs`: both Node and Rust use their actual MCP
+  server/socket/native host with an adapted Chrome native port. Tests cover
+  nested roots, slotted controls, menu roles, same-origin frame fill/click,
+  frame URL approval context, hidden hosts, navigated-frame rejection and
+  cross-origin exclusion. A mouseup-driven menu removes itself after activation;
+  both runtimes return partial-dispatch metadata and the observed UI changes.
+  All run in disposable profiles.
+
+The public signed-out Colab homepage was also inspected in a disposable
+Chromium profile. Its interface uses open shadow roots. The new DOM helper
+found 74 open roots, 28 controls (including New notebook and Settings), and
+1,703 text characters with no scan limits reached. This external read-only
+smoke check used the helper directly; it is not a registered-native-host test
+and does not validate notebook editing, runtime allocation or GPU execution.
 
 The automated browser test uses a temporary copy with fixture-only host access
 because invoking a real toolbar `activeTab` permission gesture is outside this
@@ -36,7 +56,17 @@ documentation tab. A real `browser_read_tab` succeeded, returning visible text
 and controls from that tab. The user also reloaded and reshared after the popup
 feedback fix. This verifies the JavaScript read path through the real toolbar
 grant and registered native host. No action was requested on that external page;
-real-profile approved/rejected mutations remain an acceptance item.
+real-profile approved/rejected mutations on that page were not tested.
+
+Later, real approved Colab actions opened a notebook, connection options and
+the Runtime menu, closed the release-notes panel, connected to a GPU runtime
+and cancelled the runtime settings dialog. The UI reported a connected T4.
+The settings dialog was readable across 160 open roots with no scan limit hit.
+Its opening request returned an error despite the dialog appearing; explicit
+partial-dispatch metadata was added afterward and validated in disposable
+Chromium, with a live recheck still pending. Editor input, CUDA toolchain
+checks and WeightForge GPU inference remain unverified. No model download was
+performed. See [page inspection](page-inspection.md) for findings and scope.
 
 The [Rust addition](rust-bridge.md) has separate unit and Node/Rust interop
 coverage. Real-profile Rust registration and actions have not been exercised.

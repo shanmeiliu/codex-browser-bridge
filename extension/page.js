@@ -1,42 +1,100 @@
 // Self-contained: Chrome serializes this function into its ISOLATED world.
-// No page scripts, arbitrary JS, selectors or credentials arrive from the model.
+// Inputs are fixed operations and snapshot IDs, never model-provided scripts.
 export function pageOperation(operation, params = {}) {
   const key = "__codexBrowserBridge_v1";
   const safeTypes = ["text", "search", "email", "url", "tel", "number"];
-  const visible = (node) => {
-    if (
-      !node.isConnected ||
-      !node.getClientRects().length ||
-      node.closest("[inert]")
-    )
-      return false;
-    if (
-      typeof node.checkVisibility === "function" &&
-      !node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-    )
-      return false;
-    const style = getComputedStyle(node);
+  const controls =
+    'button,a[href],input,textarea,[role="button"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="tab"],[role="checkbox"],[role="radio"],[role="combobox"],[role="option"],[role="switch"],[role="link"]';
+  const parent = (node) =>
+    node.assignedSlot || node.parentElement || node.getRootNode()?.host;
+  const styleBlocks = (node) => {
+    const style = node.ownerDocument.defaultView.getComputedStyle(node);
     return (
-      !["hidden", "collapse"].includes(style.visibility) &&
-      style.opacity !== "0"
+      node.hasAttribute("inert") ||
+      style.display === "none" ||
+      ["hidden", "collapse"].includes(style.visibility) ||
+      style.opacity === "0" ||
+      style.contentVisibility === "hidden"
     );
   };
+  const ancestorsVisible = (node) => {
+    if (!node.isConnected) return false;
+    let ancestor = node;
+    for (let depth = 0; ancestor; depth++, ancestor = parent(ancestor)) {
+      if (depth >= 256 || styleBlocks(ancestor)) return false;
+    }
+    return true;
+  };
+  const visible = (node) =>
+    !!node.getClientRects().length &&
+    (typeof node.checkVisibility !== "function" ||
+      node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) &&
+    ancestorsVisible(node);
+  const realm = (node) => node.ownerDocument.defaultView;
+  const isInput = (node) => node instanceof realm(node).HTMLInputElement;
+  const isAnchor = (node) => node instanceof realm(node).HTMLAnchorElement;
   const fillable = (node) =>
-    (node instanceof HTMLTextAreaElement ||
-      (node instanceof HTMLInputElement && safeTypes.includes(node.type))) &&
+    (node instanceof realm(node).HTMLTextAreaElement ||
+      (isInput(node) && safeTypes.includes(node.type))) &&
     !node.disabled &&
     !node.readOnly;
-  const label = (node) =>
-    (
+  const children = (node) => {
+    if (node.nodeType === 1 && node.localName === "slot") {
+      const assigned = node.assignedNodes({ flatten: true });
+      if (assigned.length) return assigned;
+    }
+    return node.shadowRoot?.childNodes || node.childNodes;
+  };
+  // Small composed-text fallback for slotted Material buttons. Never use an
+  // entire shadow root's stylesheet text as a control label.
+  const labelText = (node) => {
+    const parts = [];
+    const stack = [children(node)[Symbol.iterator]()];
+    let visited = 0,
+      length = 0;
+    while (stack.length && visited++ < 256 && length < 160) {
+      const next = stack.at(-1).next();
+      if (next.done) {
+        stack.pop();
+        continue;
+      }
+      const child = next.value;
+      if (child.nodeType === 3) {
+        const text = child.nodeValue.trim();
+        if (text) {
+          parts.push(text);
+          length += text.length;
+        }
+      } else if (
+        child.nodeType === 1 &&
+        !child.matches("script,style,noscript,template,input,textarea") &&
+        !styleBlocks(child)
+      ) {
+        if (stack.length < 32) stack.push(children(child)[Symbol.iterator]());
+      }
+    }
+    return parts.join(" ").slice(0, 160);
+  };
+  const label = (node) => {
+    const labelledBy = (node.getAttribute("aria-labelledby") || "")
+      .split(/\s+/)
+      .slice(0, 8)
+      .map((id) => id && node.getRootNode().getElementById?.(id))
+      .filter(Boolean)
+      .map(labelText)
+      .join(" ");
+    return (
       node.getAttribute("aria-label") ||
-      node.labels?.[0]?.innerText ||
+      labelledBy ||
+      (node.labels?.[0] && labelText(node.labels[0])) ||
       node.getAttribute("placeholder") ||
-      node.innerText ||
+      labelText(node) ||
       node.getAttribute("title") ||
       node.tagName
     )
       .trim()
       .slice(0, 160);
+  };
   const fingerprint = (node) =>
     JSON.stringify([
       node.tagName,
@@ -54,7 +112,7 @@ export function pageOperation(operation, params = {}) {
     )
       return false;
     if (
-      node instanceof HTMLInputElement &&
+      isInput(node) &&
       ![
         ...safeTypes,
         "button",
@@ -65,7 +123,7 @@ export function pageOperation(operation, params = {}) {
       ].includes(node.type)
     )
       return false;
-    if (node instanceof HTMLAnchorElement) {
+    if (isAnchor(node)) {
       if (node.hasAttribute("download")) return false;
       try {
         if (!["http:", "https:"].includes(new URL(node.href).protocol))
@@ -76,43 +134,199 @@ export function pageOperation(operation, params = {}) {
     }
     return true;
   };
+  const frameUrl = (doc) => {
+    if (["about:blank", "about:srcdoc"].includes(doc.URL)) return doc.URL;
+    const url = new URL(doc.URL);
+    return (url.origin + url.pathname).slice(0, 2048);
+  };
+  const contextValid = (contexts) =>
+    contexts.every((context) => {
+      if (
+        !(context.kind === "frame"
+          ? visible(context.element)
+          : ancestorsVisible(context.element))
+      )
+        return false;
+      try {
+        return context.kind === "frame"
+          ? context.element.contentDocument === context.document &&
+              context.document.URL === context.url &&
+              context.element.getAttribute("src") === context.source
+          : context.element.shadowRoot === context.root;
+      } catch {
+        return false;
+      }
+    });
   if (operation === "read") {
-    const elements = [];
-    const nodes = new Map();
-    for (const node of document.querySelectorAll(
-      'button,a[href],input,textarea,[role="button"]',
-    )) {
-      if (!allowed(node)) continue;
-      const id = `e${elements.length + 1}`;
-      nodes.set(id, { node, fingerprint: fingerprint(node) });
-      elements.push({
-        id,
-        tag: node.tagName.toLowerCase(),
-        label: label(node),
-        fillable: fillable(node),
-        ...(node instanceof HTMLAnchorElement
-          ? {
-              destination: (
-                new URL(node.href).origin + new URL(node.href).pathname
-              ).slice(0, 2048),
+    const elements = [],
+      parts = [],
+      nodes = new Map();
+    const diagnostics = {
+      visitedNodes: 0,
+      openShadowRoots: 0,
+      frames: [],
+      limitsReached: [],
+    };
+    const limit = (name) => {
+      if (!diagnostics.limitsReached.includes(name))
+        diagnostics.limitsReached.push(name);
+    };
+    const stack = [
+      {
+        iterator: [document.body || document.documentElement][
+          Symbol.iterator
+        ](),
+        contexts: [],
+        frame: null,
+      },
+    ];
+    let textLength = 0;
+    while (stack.length && diagnostics.visitedNodes < 20_000) {
+      const current = stack.at(-1),
+        next = current.iterator.next();
+      if (next.done) {
+        stack.pop();
+        continue;
+      }
+      const node = next.value;
+      if (!node) continue;
+      diagnostics.visitedNodes++;
+      if (node.nodeType === 3) {
+        const text = node.nodeValue.trim();
+        if (
+          text &&
+          textLength < 50_000 &&
+          node.parentElement &&
+          visible(node.parentElement)
+        ) {
+          parts.push(text.slice(0, 50_000 - textLength));
+          textLength += parts.at(-1).length + 1;
+        } else if (text && textLength >= 50_000) limit("text");
+        continue;
+      }
+      if (
+        node.nodeType !== 1 ||
+        node.matches("script,style,noscript,template") ||
+        styleBlocks(node)
+      )
+        continue;
+      if (node.matches(controls) && allowed(node)) {
+        if (elements.length < 100) {
+          const id = `e${elements.length + 1}`;
+          nodes.set(id, {
+            node,
+            document: node.ownerDocument,
+            contexts: current.contexts,
+            fingerprint: fingerprint(node),
+          });
+          elements.push({
+            id,
+            tag: node.localName,
+            label: label(node),
+            fillable: fillable(node),
+            ...(node.getAttribute("role")
+              ? { role: node.getAttribute("role").slice(0, 40) }
+              : {}),
+            ...(current.frame
+              ? { frameId: current.frame.id, frameUrl: current.frame.url }
+              : {}),
+            ...(isAnchor(node)
+              ? {
+                  destination: (
+                    new URL(node.href).origin + new URL(node.href).pathname
+                  ).slice(0, 2048),
+                }
+              : {}),
+          });
+        } else limit("controls");
+      }
+      if (stack.length >= 256) {
+        limit("depth");
+        continue;
+      }
+      if (node.localName === "iframe") {
+        if (!visible(node)) continue;
+        if (diagnostics.frames.length >= 16) {
+          limit("frames");
+          continue;
+        }
+        const frame = {
+          id: `f${diagnostics.frames.length + 1}`,
+          url: "",
+          status: "inaccessible",
+        };
+        diagnostics.frames.push(frame);
+        try {
+          // Reading contentDocument respects the same-origin/sandbox boundary.
+          const doc = node.contentDocument;
+          if (
+            doc &&
+            (["about:blank", "about:srcdoc"].includes(doc.URL) ||
+              (["https:", "http:"].includes(new URL(doc.URL).protocol) &&
+                new URL(doc.URL).origin === location.origin))
+          ) {
+            frame.url = frameUrl(doc);
+            frame.status = "accessible";
+            if (current.contexts.length >= 16) {
+              limit("boundaries");
+              continue;
             }
-          : {}),
+            stack.push({
+              iterator: [doc.body || doc.documentElement][Symbol.iterator](),
+              contexts: [
+                ...current.contexts,
+                {
+                  kind: "frame",
+                  element: node,
+                  document: doc,
+                  url: doc.URL,
+                  source: node.getAttribute("src"),
+                },
+              ],
+              frame,
+            });
+          } else {
+            frame.url = new URL(
+              node.src || "about:blank",
+              node.ownerDocument.URL,
+            ).origin;
+          }
+        } catch {
+          /* Report inaccessible frames, never bypass origin isolation. */
+        }
+        continue;
+      }
+      if (node.matches("input,textarea")) continue; // Do not collect field values as text.
+      let contexts = current.contexts;
+      if (node.shadowRoot) {
+        if (diagnostics.openShadowRoots >= 512 || contexts.length >= 16) {
+          limit("boundaries");
+          continue;
+        }
+        diagnostics.openShadowRoots++;
+        contexts = [
+          ...contexts,
+          { kind: "shadow", element: node, root: node.shadowRoot },
+        ];
+      }
+      stack.push({
+        iterator: children(node)[Symbol.iterator](),
+        contexts,
+        frame: current.frame,
       });
-      if (elements.length >= 100) break;
     }
+    if (stack.length) limit("nodes");
     const snapshotId = crypto.randomUUID();
     globalThis[key] = { snapshotId, nodes };
-    const text = document.body?.innerText || "";
     const data = {
       snapshotId,
       title: document.title.slice(0, 500),
       url: (location.origin + location.pathname).slice(0, 4096),
-      text: text.slice(0, 50_000),
-      truncated: text.length > 50_000,
+      text: parts.join("\n").slice(0, 50_000),
+      truncated: diagnostics.limitsReached.length > 0,
       elements,
+      diagnostics,
     };
-    // Character limits alone do not bound UTF-8/escaped JSON byte size.
-    // Leave room for native-message IDs/envelopes below the 256 KiB frame cap.
     while (new TextEncoder().encode(JSON.stringify(data)).length > 200_000) {
       data.truncated = true;
       if (data.text.length)
@@ -125,13 +339,23 @@ export function pageOperation(operation, params = {}) {
   if (!state || state.snapshotId !== params.snapshotId)
     throw new Error("Stale snapshot; read again");
   const target = state.nodes.get(params.elementId);
-  if (
-    !target ||
-    !allowed(target.node) ||
-    fingerprint(target.node) !== target.fingerprint
-  )
-    throw new Error("Target changed; read again");
-  const node = target.node;
+  const targetValid = () =>
+    target &&
+    target.node.ownerDocument === target.document &&
+    contextValid(target.contexts) &&
+    allowed(target.node) &&
+    fingerprint(target.node) === target.fingerprint;
+  if (!targetValid())
+    throw new Error(
+      "Target or containing frame/shadow root changed; read again",
+    );
+  const node = target.node,
+    view = realm(node);
+  // Consume before dispatch: a handler can mutate the page or throw. Never
+  // leave a partially executed action available for replay.
+  if (!["fill", "click"].includes(operation))
+    throw new Error("Unsupported page operation");
+  delete globalThis[key];
   if (operation === "fill") {
     if (
       !fillable(node) ||
@@ -140,16 +364,48 @@ export function pageOperation(operation, params = {}) {
     )
       throw new Error("Field is not an ordinary editable text field");
     const proto =
-      node instanceof HTMLTextAreaElement
-        ? HTMLTextAreaElement.prototype
-        : HTMLInputElement.prototype;
+      node instanceof view.HTMLTextAreaElement
+        ? view.HTMLTextAreaElement.prototype
+        : view.HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value").set.call(node, params.text);
-    node.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-    node.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-  } else if (operation === "click") {
+    node.dispatchEvent(
+      new view.Event("input", { bubbles: true, composed: true }),
+    );
+    node.dispatchEvent(
+      new view.Event("change", { bubbles: true, composed: true }),
+    );
+  } else {
+    // Some menu libraries listen to mouseup rather than click. These remain
+    // synthetic events, not trusted pointer input or browser user activation.
+    const rect = node.getBoundingClientRect();
+    const dispatchedEvents = [];
+    const partial = () => ({
+      completed: false,
+      operation,
+      dispatchedEvents,
+      requiresInspection: true,
+      reason:
+        "Target changed after dispatch; read the page before another action",
+    });
+    for (const type of ["mousedown", "mouseup"]) {
+      if (!targetValid()) return partial();
+      node.dispatchEvent(
+        new view.MouseEvent(type, {
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+          view,
+          button: 0,
+          buttons: type === "mousedown" ? 1 : 0,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+          detail: 1,
+        }),
+      );
+      dispatchedEvents.push(type);
+    }
+    if (!targetValid()) return partial();
     node.click();
-  } else throw new Error("Unsupported page operation");
-  // Never reuse a snapshot after any mutation, including a non-navigating click.
-  delete globalThis[key];
+  }
   return { completed: true, operation };
 }

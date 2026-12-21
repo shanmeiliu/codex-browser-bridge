@@ -102,7 +102,7 @@ async function request(connection, message) {
       method,
       params,
       label: element.label,
-      url: grant.url,
+      url: element.frameUrl || grant.url,
       expiresAt: Date.now() + APPROVAL_MS,
     };
     pending.timer = setTimeout(

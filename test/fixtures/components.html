@@ -1,0 +1,48 @@
+<!-- Appended to the harmless acceptance fixture by the disposable browser test. -->
+<section>
+  <h2>Web components and frames</h2>
+  <test-panel id="shadow-panel"></test-panel>
+  <test-panel id="hidden-panel" style="display: none"></test-panel>
+  <p id="shadow-result">No shadow action</p>
+  <iframe
+    id="child"
+    title="Same-origin fixture"
+    src="/frame?private=query#fragment"
+  ></iframe>
+  <iframe
+    id="cross"
+    title="Unshared cross-origin fixture"
+    src="http://127.0.0.1:__CROSS_PORT__/frame?private=query"
+  ></iframe>
+</section>
+<script>
+  const shadow = document
+    .querySelector("#shadow-panel")
+    .attachShadow({ mode: "open" });
+  shadow.innerHTML =
+    "<style>:host { display: contents; }</style><p>Visible shadow paragraph</p><nested-panel></nested-panel>";
+  const nested = shadow
+    .querySelector("nested-panel")
+    .attachShadow({ mode: "open" });
+  nested.innerHTML =
+    '<label id="query-label">Shadow query</label><input aria-labelledby="query-label"><input type="password" value="NEVER_READ_SHADOW"><slotted-button><span>Slotted action</span></slotted-button><div role="menuitem" tabindex="0">GPU settings</div>';
+  const slotted = nested
+    .querySelector("slotted-button")
+    .attachShadow({ mode: "open" });
+  nested
+    .querySelector('[role="menuitem"]')
+    .addEventListener("mouseup", (event) => {
+      document.querySelector("#shadow-result").textContent =
+        "Menu mouseup complete";
+      event.currentTarget.remove();
+    });
+  slotted.innerHTML = "<button><slot></slot></button>";
+  slotted.querySelector("button").onclick = () => {
+    document.querySelector("#shadow-result").textContent =
+      "Shadow action complete";
+  };
+  document
+    .querySelector("#hidden-panel")
+    .attachShadow({ mode: "open" }).innerHTML =
+    "<button>NEVER_READ_HIDDEN</button><p>NEVER_READ_TEXT</p>";
+</script>

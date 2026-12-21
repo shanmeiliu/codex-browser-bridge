@@ -138,5 +138,5 @@ local components, with an explicitly adapted Chrome native port.
 The next acceptance step is an explicitly chosen Rust installation and a
 harmless real-browser fixture test for approved/rejected actions and disconnect.
 Keep the current JavaScript setup available until that passes. Colab editor
-support, iframe/shadow DOM traversal, trusted clicks, keyboard actions and file
+support beyond open roots/same-origin frames, trusted clicks, keyboard actions and file
 upload remain separate work.

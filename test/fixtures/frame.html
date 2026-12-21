@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Same-origin frame</title>
+<p>Visible frame paragraph</p>
+<label>Frame query <input aria-label="Frame query" /></label>
+<input type="password" value="NEVER_READ_FRAME" />
+<frame-panel></frame-panel>
+<p id="frame-result">No frame action</p>
+<script>
+  const root = document
+    .querySelector("frame-panel")
+    .attachShadow({ mode: "open" });
+  root.innerHTML = "<button>Frame action</button>";
+  root.querySelector("button").onclick = () => {
+    document.querySelector("#frame-result").textContent =
+      "Frame action complete";
+  };
+</script>

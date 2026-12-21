@@ -41,6 +41,10 @@ this is not a claim that all downstream model processing stays on-device.
    are additionally trimmed to 200,000 UTF-8 JSON bytes. Normal field values
    are not explicitly collected; password/hidden/file controls are excluded.
    Visible page text may still be sensitive; share only the intended tab.
+   The reader walks open shadow roots, assigned slots and accessible same-origin
+   frames within that shared document. It reports inaccessible frames and scan
+   limits, and never obtains additional host permissions. See
+   [page inspection](page-inspection.md) for the traversal and lifecycle rules.
 4. A read creates a snapshot ID and a bounded map of controls in that isolated
    world. `browser_click`/`browser_fill` accept these IDs, not arbitrary script
    or CSS selectors. The model cannot access the stored DOM node objects.
@@ -50,12 +54,16 @@ this is not a claim that all downstream model processing stays on-device.
 6. On approval, the worker rechecks the grant/snapshot and executes in the
    exact document. The page helper rejects disconnected, disabled, sensitive,
    hidden or relabelled controls and changed link destinations. It invalidates
-   the snapshot after the action, requiring another read for subsequent actions.
+   the snapshot before dispatch, requiring another read even after a partial action.
+   Frame document identity and containing shadow roots are also rechecked, so
+   replacing/navigating a frame or hiding a containing host invalidates a target.
 
 Labels/DOM content can be misleading and sites can mutate handlers even when
 labels do not change. This is stale-target protection, not proof of a website's
-intent or transaction safety. Browser `.click()` is synthetic; pages requiring
-trusted user gestures may refuse it. No browser-security bypass is attempted.
+intent or transaction safety. Click dispatch sends a fixed synthetic mouse-down,
+mouse-up and `.click()` sequence, rechecking target identity between events.
+Pages requiring trusted user gestures may refuse it. A completed dispatch is
+not proof of application success. No browser-security bypass is attempted.
 
 ## Expiry, cancellation and bounds
 
@@ -83,5 +91,6 @@ trusted user gestures may refuse it. No browser-security bypass is attempted.
 No cookie/history/bookmark/download permissions, broad host permissions,
 `debugger` permission, password extraction, arbitrary JS evaluation, model-controlled
 network-request tool, browser account setup, automatic uploads or shell/MCP
-configuration edits. HTTP(S) main frames only; profile registration and the
+configuration edits. Shared top-level pages must be HTTP(S); closed roots and
+cross-origin frames are not traversed. Profile registration and the
 approved-action workflow still needs real-profile user acceptance testing.
