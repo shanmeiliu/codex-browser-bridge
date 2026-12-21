@@ -71,7 +71,9 @@ Rust's browser coverage remains through the disposable integration fixtures.
 GPU visibility through `nvidia-smi`, CUDA compiler availability and WeightForge
 GPU inference are separate checks. The environment-inspection edit approval
 timed out; no environment code was inserted or executed, and a fresh read
-confirmed the previous harmless output remained.
+confirmed the previous harmless output remained. A later approved retry inserted
+and verified the 616-character environment-check source; a separate approved Run
+completed successfully. Results are in [Colab environment](colab-environment.md).
 
 ## Reproducible validation
 

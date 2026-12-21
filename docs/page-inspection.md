@@ -175,9 +175,10 @@ still connected. No settings were saved.
 
 After manual runtime selection and an approved Connect click, a live read
 reported `Connected to Python 3 Google Compute Engine backend (GPU)` and
-`T4 (Python 3)`. This confirms the UI connection status; `nvidia-smi`, toolkit
-availability and WeightForge CUDA inference have not been verified. No model
-was downloaded and no benchmark ran during this check. Account identifiers,
+`T4 (Python 3)`. This initially confirmed only the UI connection status.
+The subsequent [environment check](colab-environment.md) verified `nvidia-smi`
+and CUDA compiler availability; WeightForge CUDA inference remains unverified.
+No model was downloaded and no benchmark ran during these checks. Account identifiers,
 notebook IDs and shared-tab grants are deliberately omitted here.
 
 ### Code-editor support is a separate milestone

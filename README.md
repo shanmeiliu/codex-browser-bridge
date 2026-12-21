@@ -223,7 +223,9 @@ approved Run reconnected to T4 and produced the expected printed output. Other s
 may not expose this API. There is no automatic execution or
 textarea fallback; never run a cell after an unverified edit. See
 [editor input](docs/editor-input.md) for scope and the page-world trust limitation.
-No CUDA environment check, model download or WeightForge GPU benchmark has run.
+The [live environment check](docs/colab-environment.md) confirmed a Tesla T4
+with 15,360 MiB VRAM, CUDA toolkit 13.0.88, about 12 GiB host RAM and no Rust
+toolchain on PATH. No model download or WeightForge GPU benchmark has run.
 
 ## Development and checks
 
@@ -274,8 +276,8 @@ installation/acceptance remains separate.
 
 ## Next milestone
 
-Verify the remote CUDA environment and prepare the separate WeightForge CUDA
-probe, preserving explicit approval for editing and running notebook cells.
+Prepare the separate WeightForge Rust/CUDA probe for the verified Colab
+environment, preserving explicit approval for editing and running cells.
 WeightForge's CUDA probe is separate work; this extension alone does not turn
 its Apple Metal backend into a Colab-compatible NVIDIA backend.
 

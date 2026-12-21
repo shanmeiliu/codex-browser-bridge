@@ -23,7 +23,10 @@ vulnerabilities. A subsequent live Colab source replacement returned exact
 verification for a 37-character harmless cell; a fresh read confirmed the
 rendered source. A separate approved Run reconnected to T4 and produced the
 expected printed output, confirmed by a fresh read. The later environment-edit
-approval timed out without execution. Details are in [editor input](editor-input.md).
+approval timed out without execution. On an approved retry, the full environment
+cell was verified and separately run; outputs confirmed a Tesla T4 and CUDA
+compiler 13.0.88, with Rust absent. Details are in
+[Colab environment](colab-environment.md) and [editor input](editor-input.md).
 
 - `npm run check`: JavaScript syntax and extension manifest boundary checks.
 - `npm test`: 22 tests passed, covering framing/parser validation, private Unix socket permissions,
@@ -83,9 +86,10 @@ partial-dispatch metadata was added afterward and validated in disposable
 Chromium. A live recheck after reloading confirmed `requiresInspection: true`
 with `mousedown`/`mouseup` dispatched, and a fresh read verified the open
 dialog across 165 roots without truncation. Approved Cancel and another read
-confirmed the dialog closed while the GPU stayed connected. Editor input, CUDA toolchain
-checks and WeightForge GPU inference remain unverified. No model download was
-performed. See [page inspection](page-inspection.md) for findings and scope.
+confirmed the dialog closed while the GPU stayed connected. Editor input and
+CUDA toolchain inspection were verified afterward as recorded above; WeightForge
+GPU inference remains unverified. No model download was performed. See
+[page inspection](page-inspection.md) for findings and scope.
 
 The [Rust addition](rust-bridge.md) has separate unit and Node/Rust interop
 coverage. Real-profile Rust registration and actions have not been exercised.
