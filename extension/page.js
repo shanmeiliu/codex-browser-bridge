@@ -4,7 +4,7 @@ export function pageOperation(operation, params = {}) {
   const key = "__codexBrowserBridge_v1";
   const safeTypes = ["text", "search", "email", "url", "tel", "number"];
   const controls =
-    'button,a[href],input,textarea,[role="button"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="tab"],[role="checkbox"],[role="radio"],[role="combobox"],[role="option"],[role="switch"],[role="link"]';
+    'button,a[href],input,textarea,.monaco-editor .native-edit-context,[role="button"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="tab"],[role="checkbox"],[role="radio"],[role="combobox"],[role="option"],[role="switch"],[role="link"]';
   const parent = (node) =>
     node.assignedSlot || node.parentElement || node.getRootNode()?.host;
   const styleBlocks = (node) => {
@@ -33,8 +33,12 @@ export function pageOperation(operation, params = {}) {
   const realm = (node) => node.ownerDocument.defaultView;
   const isInput = (node) => node instanceof realm(node).HTMLInputElement;
   const isAnchor = (node) => node instanceof realm(node).HTMLAnchorElement;
+  const isMonaco = (node) =>
+    node.matches("textarea.inputarea,.native-edit-context") &&
+    !!node.closest(".monaco-editor");
   const fillable = (node) =>
-    (node instanceof realm(node).HTMLTextAreaElement ||
+    (isMonaco(node) ||
+      node instanceof realm(node).HTMLTextAreaElement ||
       (isInput(node) && safeTypes.includes(node.type))) &&
     !node.disabled &&
     !node.readOnly;
@@ -223,7 +227,10 @@ export function pageOperation(operation, params = {}) {
             id,
             tag: node.localName,
             label: label(node),
-            fillable: fillable(node),
+            fillable:
+              fillable(node) &&
+              (!isMonaco(node) || node.ownerDocument === document),
+            ...(isMonaco(node) ? { editor: "monaco" } : {}),
             ...(node.getAttribute("role")
               ? { role: node.getAttribute("role").slice(0, 40) }
               : {}),
@@ -335,6 +342,23 @@ export function pageOperation(operation, params = {}) {
     }
     return data;
   }
+  // Cleanup is a fixed internal operation, never an MCP method. The token
+  // binds the MAIN-world adapter to the exact approved isolated-world node.
+  if (operation === "finishEditor") {
+    const pending = globalThis[`${key}_editor`];
+    if (!pending || pending.token !== params.token)
+      throw new Error("Editor transaction unavailable");
+    delete globalThis[`${key}_editor`];
+    pending.node.removeAttribute("data-cbb-editor-target");
+    return {
+      valid:
+        pending.node.isConnected &&
+        pending.node.ownerDocument === pending.document &&
+        contextValid(pending.contexts) &&
+        allowed(pending.node) &&
+        fingerprint(pending.node) === pending.fingerprint,
+    };
+  }
   const state = globalThis[key];
   if (!state || state.snapshotId !== params.snapshotId)
     throw new Error("Stale snapshot; read again");
@@ -353,10 +377,28 @@ export function pageOperation(operation, params = {}) {
     view = realm(node);
   // Consume before dispatch: a handler can mutate the page or throw. Never
   // leave a partially executed action available for replay.
-  if (!["fill", "click"].includes(operation))
+  if (!["fill", "click", "prepareEditor"].includes(operation))
     throw new Error("Unsupported page operation");
   delete globalThis[key];
+  if (operation === "prepareEditor") {
+    if (
+      !isMonaco(node) ||
+      !fillable(node) ||
+      node.ownerDocument !== document ||
+      target.contexts.some((context) => context.kind === "frame") ||
+      node.hasAttribute("data-cbb-editor-target") ||
+      typeof params.text !== "string" ||
+      params.text.length > 10_000
+    )
+      throw new Error("Unsupported editor target; no source changed");
+    const token = crypto.randomUUID();
+    globalThis[`${key}_editor`] = { ...target, token };
+    node.setAttribute("data-cbb-editor-target", token);
+    return { token };
+  }
   if (operation === "fill") {
+    if (isMonaco(node))
+      throw new Error("Code editors require verified editor input");
     if (
       !fillable(node) ||
       typeof params.text !== "string" ||

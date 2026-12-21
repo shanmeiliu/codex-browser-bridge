@@ -67,6 +67,13 @@ not proof of application success. No browser-security bypass is attempted.
 
 ## Expiry, cancellation and bounds
 
+Detected top-level Monaco input uses a fixed, approval-gated MAIN-world adapter
+to call the public editor API and verify full-source model readback. Snapshot
+and target validation remain isolated; a random temporary marker binds the
+adapter to the approved control. Page code can interfere with MAIN-world APIs,
+so this is consistency verification, not a security attestation. No code-run
+operation is invoked. See [editor input](editor-input.md) for limits and tests.
+
 - Grants expire after 15 minutes, checked on each operation, and are revoked on
   navigation/reload, tab close, disconnect or explicit user revocation.
 - One broker request at a time; additional work receives an immediate busy

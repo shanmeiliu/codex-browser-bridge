@@ -11,7 +11,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: node scripts/check-dependency-age.mjs
+      - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
   rust:
@@ -27,5 +28,6 @@ jobs:
       - run: cargo +1.96.0 clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
       - run: cargo +1.96.0 test --manifest-path rust/Cargo.toml --locked
       - run: cargo +1.96.0 build --manifest-path rust/Cargo.toml --locked
-      - run: npm ci
+      - run: node scripts/check-dependency-age.mjs
+      - run: npm ci --ignore-scripts
       - run: node test/rust-interop.mjs

@@ -98,7 +98,7 @@ const handle = serveStdio(() => {
   );
   register(
     "browser_fill",
-    "Request replacement text in an ordinary text input or textarea. Passwords and hidden fields are excluded. The user must approve the exact text in the extension.",
+    "Request approved text replacement in a normal field or a detected supported Monaco editor. Editor source is limited to 10,000 UTF-16 units and verified through model readback; no code runs. Unsupported editors fail explicitly. Never run code after an unverified result.",
     z.object({
       grantId: grant,
       snapshotId: snapshot,

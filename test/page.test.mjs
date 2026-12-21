@@ -59,6 +59,46 @@ test("fill dispatches input events and invalidates the snapshot", () => {
   dom.window.close();
 });
 
+test("Monaco targets require verified input and cleanup consumes the transaction", () => {
+  const { dom, run } = fixture();
+  const container = dom.window.document.createElement("div");
+  container.className = "monaco-editor";
+  container.innerHTML =
+    '<textarea class="inputarea" aria-label="Code source"></textarea>';
+  dom.window.document.body.append(container);
+  let snapshot = run("read");
+  let target = snapshot.elements.find((e) => e.label === "Code source");
+  assert.equal(target.editor, "monaco");
+  assert.throws(
+    () =>
+      run("fill", {
+        snapshotId: snapshot.snapshotId,
+        elementId: target.id,
+        text: "print(1)",
+      }),
+    /verified editor input/,
+  );
+  snapshot = run("read");
+  target = snapshot.elements.find((e) => e.label === "Code source");
+  const prepared = run("prepareEditor", {
+    snapshotId: snapshot.snapshotId,
+    elementId: target.id,
+    text: "print(1)",
+  });
+  assert.equal(
+    container.querySelector("textarea").getAttribute("data-cbb-editor-target"),
+    prepared.token,
+  );
+  assert.throws(() => run("finishEditor", { token: "wrong" }), /unavailable/);
+  assert.equal(run("finishEditor", prepared).valid, true);
+  assert.equal(
+    container.querySelector("textarea").hasAttribute("data-cbb-editor-target"),
+    false,
+  );
+  assert.throws(() => run("finishEditor", prepared), /unavailable/);
+  dom.window.close();
+});
+
 test("click sends one bounded mouse sequence for custom menu controls", () => {
   const { dom, run } = fixture();
   const menu = dom.window.document.createElement("div");

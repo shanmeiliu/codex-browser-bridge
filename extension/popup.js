@@ -35,7 +35,7 @@ function render(state) {
   byId("approval").hidden = !pending;
   if (pending) {
     byId("action").textContent =
-      `${pending.method === "fill" ? "Replace text in" : "Click"} “${pending.label}”`;
+      `${pending.method === "fill" ? (pending.editor ? "Replace entire editor source in" : "Replace text in") : "Click"} “${pending.label}”`;
     byId("destination").textContent = pending.url;
     byId("value").hidden = pending.method !== "fill";
     byId("value").value = pending.text || "";

@@ -1,4 +1,5 @@
 import { pageOperation } from "./page.js";
+import { replaceMonacoSource } from "./editor.js";
 import {
   APPROVAL_MS,
   GRANT_MS,
@@ -61,6 +62,46 @@ async function run(grant, method, params = {}) {
     );
   return result[0].result;
 }
+async function fillEditor(grant, params) {
+  const { token } = await run(grant, "prepareEditor", params);
+  let outcome;
+  let validity;
+  try {
+    requireGrant(grants, grant.id);
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: grant.tabId, documentIds: [grant.documentId] },
+      world: "MAIN",
+      func: replaceMonacoSource,
+      args: [token, params.text],
+    });
+    outcome =
+      results.length === 1 && results[0].documentId === grant.documentId
+        ? results[0].result
+        : undefined;
+  } finally {
+    validity = await run(grant, "finishEditor", { token });
+  }
+  requireGrant(grants, grant.id);
+  // Do not expose other model contents. Source is used only for exact readback.
+  const verified =
+    validity.valid &&
+    outcome?.verified === true &&
+    outcome.storedSource === params.text;
+  return {
+    completed: verified,
+    operation: "fill",
+    editor: "monaco",
+    verified,
+    requiresInspection: !verified,
+    characters: params.text.length,
+    reason: verified
+      ? "Approved source matches the page editor model; bridge did not request execution"
+      : String(
+          outcome?.reason ||
+            "Editor verification failed; inspect before another action",
+        ).slice(0, 300),
+  };
+}
 async function request(connection, message) {
   if (
     connection !== port ||
@@ -102,6 +143,7 @@ async function request(connection, message) {
       method,
       params,
       label: element.label,
+      editor: element.editor,
       url: element.frameUrl || grant.url,
       expiresAt: Date.now() + APPROVAL_MS,
     };
@@ -195,8 +237,11 @@ async function ui(message) {
       badge();
       try {
         const grant = requireGrant(grants, current.params.grantId);
-        validateAction(grant, current.params, current.method);
-        const result = await run(grant, current.method, current.params);
+        const element = validateAction(grant, current.params, current.method);
+        const result =
+          current.method === "fill" && element.editor === "monaco"
+            ? await fillEditor(grant, current.params)
+            : await run(grant, current.method, current.params);
         grant.snapshot = undefined;
         respond(current.port, current.id, true, result);
       } catch (error) {
@@ -230,6 +275,7 @@ async function ui(message) {
       ? {
           id: pending.id,
           method: pending.method,
+          editor: pending.editor,
           label: pending.label,
           url: pending.url,
           expiresAt: pending.expiresAt,

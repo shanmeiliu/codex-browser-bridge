@@ -2,12 +2,28 @@
 
 Local checks on 2026-12-20: Apple M3, macOS 26.6.1 arm64, Node 24.14.1,
 Chrome for Testing 161.0.8219.4 through Playwright. The official MCP server
-and client SDK packages are pinned to 2.6.0; exact transitive versions are in
+and client SDK packages were initially pinned to 2.6.0; exact transitive versions are in
 `package-lock.json`. Automated tests use disposable profiles. Separately,
 user-approved actions were checked on an explicitly shared Colab notebook;
 no Gmail access or notebook code execution was tested.
 
 ## Checks
+
+The subsequent [dependency policy](dependency-policy.md) pins SDK 2.4.0 and
+Playwright 1.65.2 to meet a fourteen-day waiting period. The
+[editor-input tests](editor-input.md) use actual Monaco 0.58.0 and Chromium
+159.0.8154.6 with that dependency set. Historical results below retain their
+original versions; they are not new performance measurements.
+
+The editor/dependency follow-up passed `npm run check`, all 23 JavaScript tests,
+both disposable-browser suites (including real Monaco through Node and Rust),
+Rust formatting/Clippy, all seven Rust tests and the Rust release build. The
+complete npm lockfile passed the age check and npm audit reported zero known
+vulnerabilities. A subsequent live Colab source replacement returned exact
+verification for a 37-character harmless cell; a fresh read confirmed the
+rendered source. A separate approved Run reconnected to T4 and produced the
+expected printed output, confirmed by a fresh read. The later environment-edit
+approval timed out without execution. Details are in [editor input](editor-input.md).
 
 - `npm run check`: JavaScript syntax and extension manifest boundary checks.
 - `npm test`: 22 tests passed, covering framing/parser validation, private Unix socket permissions,

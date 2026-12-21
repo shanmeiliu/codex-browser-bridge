@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import http from "node:http";
 import { mkdtemp, cp, readFile, writeFile, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { chromium } from "playwright";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -40,9 +40,35 @@ for (const runtime of ["node", "rust"]) {
     components + "</html>",
   );
   const frameFixture = await readFile("test/fixtures/frame.html", "utf8");
-  const httpServer = http.createServer((request, response) => {
+  const editorFixture = await readFile("test/fixtures/editor.html", "utf8");
+  const monacoRoot = resolve("node_modules/monaco-editor/min");
+  const httpServer = http.createServer(async (request, response) => {
+    const pathname = new URL(request.url, "http://localhost").pathname;
+    if (pathname.startsWith("/monaco/")) {
+      const path = resolve(monacoRoot, "." + pathname.slice("/monaco".length));
+      if (!path.startsWith(monacoRoot + sep)) {
+        response.writeHead(403).end();
+        return;
+      }
+      try {
+        response.setHeader(
+          "Content-Type",
+          path.endsWith(".css") ? "text/css" : "text/javascript",
+        );
+        response.end(await readFile(path));
+      } catch {
+        response.writeHead(404).end();
+      }
+      return;
+    }
     response.setHeader("Content-Type", "text/html");
-    response.end(request.url.startsWith("/frame") ? frameFixture : fixture);
+    response.end(
+      pathname === "/editor"
+        ? editorFixture
+        : request.url.startsWith("/frame")
+          ? frameFixture
+          : fixture,
+    );
   });
   httpServer.listen(0, "127.0.0.1");
   await once(httpServer, "listening");
@@ -402,9 +428,114 @@ for (const runtime of ["node", "rust"]) {
     await page.reload();
     assert.equal((await call("browser_read_tab", { grantId })).isError, true);
     assert.equal((await ui({ type: "STATE" })).result.grants.length, 0);
+    await page.goto(`http://127.0.0.1:${httpServer.address().port}/editor`);
+    await page.waitForFunction(() => window.editorReady);
+    await page.bringToFront();
+    const editorGrant = await ui({ type: "SHARE_ACTIVE" });
+    assert.equal(editorGrant.ok, true, editorGrant.error);
+    grantId = editorGrant.result.grants[0].id;
+    for (const text of [
+      "globalThis.editorCodeRan = true;\n// café 🌍\n",
+      "replacement",
+      "",
+    ]) {
+      snapshot = await read();
+      target = snapshot.elements.find((e) => e.label === "First editor source");
+      assert.equal(target?.editor, "monaco", JSON.stringify(snapshot.elements));
+      assert.equal(target.fillable, true);
+      const before = await page.evaluate(() => firstEditor.getValue());
+      result = call("browser_fill", {
+        grantId,
+        snapshotId: snapshot.snapshotId,
+        elementId: target.id,
+        text,
+      });
+      approval = await pending();
+      assert.equal(approval.editor, "monaco");
+      assert.equal(approval.text, text);
+      assert.equal(await page.evaluate(() => firstEditor.getValue()), before);
+      await ui({ type: "APPROVE", id: approval.id });
+      const outcome = unwrap(await result);
+      assert.equal(outcome.verified, true, outcome.reason);
+      assert.equal(outcome.completed, true);
+      assert.equal(await page.evaluate(() => firstEditor.getValue()), text);
+      assert.equal(
+        await page.evaluate(() => secondEditor.getValue()),
+        "OTHER_EDITOR_UNCHANGED",
+      );
+      assert.equal(
+        await page.evaluate(() => typeof globalThis.editorCodeRan),
+        "undefined",
+      );
+      assert.equal(await page.locator("[data-cbb-editor-target]").count(), 0);
+    }
+    // Registry unavailable: fail explicitly without falling back to textarea fill.
+    await page.evaluate(() => {
+      window.savedMonaco = window.monaco;
+      window.monaco = undefined;
+    });
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "First editor source");
+    result = call("browser_fill", {
+      grantId,
+      snapshotId: snapshot.snapshotId,
+      elementId: target.id,
+      text: "must not appear",
+    });
+    approval = await pending();
+    await ui({ type: "APPROVE", id: approval.id });
+    const unsupported = unwrap(await result);
+    assert.equal(unsupported.verified, false);
+    assert.match(unsupported.reason, /unavailable/);
+    assert.equal(await page.evaluate(() => firstEditor.getValue()), "");
+    assert.equal(await page.locator("[data-cbb-editor-target]").count(), 0);
+    await page.evaluate(() => {
+      window.monaco = window.savedMonaco;
+      firstEditor.updateOptions({ readOnly: true });
+    });
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "First editor source");
+    // Monaco can expose a non-readonly textarea while its editor model is readonly.
+    if (target?.fillable) {
+      result = call("browser_fill", {
+        grantId,
+        snapshotId: snapshot.snapshotId,
+        elementId: target.id,
+        text: "blocked",
+      });
+      approval = await pending();
+      await ui({ type: "APPROVE", id: approval.id });
+      assert.equal(unwrap(await result).verified, false);
+    }
+    assert.equal(await page.evaluate(() => firstEditor.getValue()), "");
+    await page.evaluate(() => {
+      firstEditor.updateOptions({ readOnly: false });
+      window.swapListener = firstEditor.onDidChangeModelContent(() => {
+        swapListener.dispose();
+        firstEditor.setModel(
+          monaco.editor.createModel("replacement model", "plaintext"),
+        );
+      });
+    });
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "First editor source");
+    result = call("browser_fill", {
+      grantId,
+      snapshotId: snapshot.snapshotId,
+      elementId: target.id,
+      text: "approved source",
+    });
+    approval = await pending();
+    await ui({ type: "APPROVE", id: approval.id });
+    assert.equal(unwrap(await result).verified, false);
+    assert.equal(
+      await page.evaluate(() => firstEditor.getValue()),
+      "replacement model",
+    );
+    assert.equal(await page.locator("[data-cbb-editor-target]").count(), 0);
     assert.ifError(relayError);
     console.log(
-      `${runtime}: main DOM, nested open roots, slots, menu roles and same-origin frame fill passed; hidden hosts, navigated frames and cross-origin content stayed blocked. Approval/rejection and reload revocation passed. Chrome native port adapted by Playwright.`,
+      `${runtime}: DOM, shadow/frame guards and approval/revocation passed. Real Monaco source replacement, Unicode/empty input, model readback, second-editor isolation and unsupported/read-only/swapped-model rejection passed. Chrome native port adapted by Playwright.`,
     );
   } finally {
     stopping = true;

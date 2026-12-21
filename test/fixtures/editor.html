@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Real Monaco editor fixture</title>
+<link rel="stylesheet" href="/monaco/vs/editor/editor.main.css" />
+<h1>Disposable editor fixture</h1>
+<div id="first" style="height: 220px"></div>
+<div id="second" style="height: 220px"></div>
+<script src="/monaco/vs/loader.js"></script>
+<script>
+  require.config({ paths: { vs: "/monaco/vs" } });
+  require(["vs/editor/editor.main"], (api) => {
+    window.monaco = api;
+    const options = {
+      language: "plaintext",
+      automaticLayout: true,
+      minimap: { enabled: false },
+    };
+    window.firstEditor = api.editor.create(document.getElementById("first"), {
+      ...options,
+      value: "original source",
+      ariaLabel: "First editor source",
+    });
+    window.secondEditor = api.editor.create(document.getElementById("second"), {
+      ...options,
+      value: "OTHER_EDITOR_UNCHANGED",
+      ariaLabel: "Second editor source",
+    });
+    window.editorReady = true;
+  });
+</script>

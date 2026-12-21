@@ -112,10 +112,14 @@ the notebook editor, free GPU allocation or CUDA execution.
 
 ## Remaining limitations
 
-Closed roots, cross-origin frames, canvas editors, contenteditable/code-editor
+Closed roots, cross-origin frames, canvas editors, general contenteditable
 input, keyboard events, native select-option changes, uploads and trusted user
 gestures are not implemented. A click can reveal another menu, but synthetic
 DOM clicks are not guaranteed to drive every custom application.
+Supported Monaco controls now use a separate [verified editor adapter](editor-input.md);
+this has real-editor fixture coverage and a live approved Colab source-replacement
+check with exact model readback. A separately approved Run produced the expected
+harmless printed output, confirmed by a fresh read.
 Navigation or opening a notebook in another tab requires explicitly sharing
 the resulting document. New tabs are never silently granted access.
 
@@ -177,6 +181,11 @@ was downloaded and no benchmark ran during this check. Account identifiers,
 notebook IDs and shared-tab grants are deliberately omitted here.
 
 ### Code-editor support is a separate milestone
+
+The plan below motivated the subsequently added [Monaco adapter](editor-input.md),
+tested with the real pinned editor in disposable Chromium. A live Colab check
+also verified exact model readback for an approved harmless cell. See that
+document for the separate execution status. The original plan follows.
 
 A visible textarea labelled Editor content is not proof that replacing its
 value changes the notebook cell model. Current ordinary-field fill must not

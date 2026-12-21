@@ -11,19 +11,26 @@
   "scripts": {
     "start": "node src/server.mjs",
     "check": "node scripts/check.mjs && prettier --check .",
+    "check:dependency-age": "node scripts/check-dependency-age.mjs",
     "test": "node --test test/*.test.mjs",
     "setup": "node scripts/setup.mjs",
     "test:browser": "node test/chromium.e2e.mjs",
     "format": "prettier --write ."
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.6.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/client": "2.4.0",
     "jsdom": "^27.0.0",
-    "playwright": "^1.66.1",
-    "prettier": "^3.10.3"
+    "monaco-editor": "0.58.0",
+    "playwright": "1.65.2",
+    "prettier": "3.10.2"
+  },
+  "overrides": {
+    "monaco-editor": {
+      "dompurify": "3.5.0"
+    }
   }
 }

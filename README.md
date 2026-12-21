@@ -32,6 +32,13 @@ intended tab. Results enter the MCP client's context/model-provider workflow.
 - Codex CLI or another local stdio MCP client.
 - Local development installation using Chrome's **Load unpacked**.
 
+Dependency policy: every locked npm version must be at least **14 days old**.
+Project configuration disables install scripts. Before installation run
+`node scripts/check-dependency-age.mjs`, then `npm ci --ignore-scripts`.
+CI checks the complete lockfile, including transitives. See
+[dependency policy and audit findings](docs/dependency-policy.md) for limits,
+the DOMPurify patch override and the distinction between release age and safety.
+
 An optional [Rust bridge](docs/rust-bridge.md) provides both the MCP server and
 native host as one executable. The extension stays JavaScript. Both local
 implementations remain available and use the same browser permission flow.
@@ -161,13 +168,13 @@ reads fail until it is shared again. No credentials or external service needed.
 
 ## MCP tools and limits
 
-| Tool                | Behavior                                                               |
-| ------------------- | ---------------------------------------------------------------------- |
-| `browser_status`    | Connection status without reading page data                            |
-| `browser_list_tabs` | Metadata for user-shared tabs only                                     |
-| `browser_read_tab`  | Visible text, open roots/same-origin frames, controls and diagnostics  |
-| `browser_click`     | Request a click; explicit popup approval required                      |
-| `browser_fill`      | Request replacement text in a normal input/textarea; approval required |
+| Tool                | Behavior                                                                 |
+| ------------------- | ------------------------------------------------------------------------ |
+| `browser_status`    | Connection status without reading page data                              |
+| `browser_list_tabs` | Metadata for user-shared tabs only                                       |
+| `browser_read_tab`  | Visible text, open roots/same-origin frames, controls and diagnostics    |
+| `browser_click`     | Request a click; explicit popup approval required                        |
+| `browser_fill`      | Approved text replacement in ordinary fields or supported Monaco editors |
 
 Eight shared tabs maximum. Read output is bounded to 50,000 text characters
 and 100 controls, trimmed further to 200,000 UTF-8 JSON bytes when needed;
@@ -205,11 +212,18 @@ by disposable-browser tests. After reloading, a live Colab recheck returned
 165 open roots without truncation. Cancel closed it, and a follow-up read
 confirmed the GPU runtime remained connected. Colab's UI reported a T4.
 
-**Notebook source editing and code execution are not yet verified.** A textarea
-labelled Editor content does not establish that ordinary-field fill updates the
-editor's stored code. No CUDA environment check, model download or WeightForge
-GPU benchmark has run through the bridge. See the
-[findings and editor-input plan](docs/page-inspection.md).
+**Colab source editing is verified; execution is a separate action.** The bridge
+supports full-source replacement for detected Monaco editors exposing the public
+`window.monaco.editor.getEditors()` API. It checks model readback against the
+approved text and fails explicitly if that API is unavailable. Real Monaco
+0.58.0 is tested in disposable Chromium through both bridge runtimes. A live
+approved edit in the shared Colab notebook returned exact model verification
+for a harmless 37-character cell, confirmed by a fresh page read. A separately
+approved Run reconnected to T4 and produced the expected printed output. Other sites
+may not expose this API. There is no automatic execution or
+textarea fallback; never run a cell after an unverified edit. See
+[editor input](docs/editor-input.md) for scope and the page-world trust limitation.
+No CUDA environment check, model download or WeightForge GPU benchmark has run.
 
 ## Development and checks
 
@@ -252,7 +266,7 @@ installation/acceptance remains separate.
   open shadow roots and accessible same-origin frames are supported. Closed
   roots, cross-origin frames, canvas editors, trusted-user-gesture
   APIs, file uploads, keyboard shortcuts and dropdown selection are future
-  work. Do not assume a Colab notebook editor works yet.
+  work. Monaco editors without the supported public API are rejected.
 - **Remove:** stop the Codex session, disconnect/remove the extension at
   `chrome://extensions`, and remove the exact native manifest/launcher printed
   by setup after reviewing their paths. Remove the MCP table/registration you
@@ -260,9 +274,8 @@ installation/acceptance remains separate.
 
 ## Next milestone
 
-Implement bounded, approval-gated editor input and verify the editor's stored
-source before a separate execution request. Extend disposable-editor tests and
-then validate a harmless cell in an explicitly shared Colab notebook.
+Verify the remote CUDA environment and prepare the separate WeightForge CUDA
+probe, preserving explicit approval for editing and running notebook cells.
 WeightForge's CUDA probe is separate work; this extension alone does not turn
 its Apple Metal backend into a Colab-compatible NVIDIA backend.
 
