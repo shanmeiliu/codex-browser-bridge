@@ -119,3 +119,56 @@ passes and exits cleanly.
 Native-host registration and project-local MCP configuration were completed
 with user authorization. Automated tests use
 temporary paths; the Rust addition does not switch the active installation.
+
+## Continuous-session follow-up — 2026-12-21
+
+The [session approval tests](session-approval.md) cover default approval, bounded
+selected-control sessions, repeat automatic fill/click, stale/replaced targets,
+sensitive-action gating, Stop and navigation revocation. The disposable Chromium
+smoke passed; the full browser suite passed through both Node and Rust runtimes.
+No signed-in profile was used in those automated tests. A subsequent,
+user-authorized live Colab check completed a selected **See all example notebooks**
+click without waiting for individual approval; a fresh read confirmed the
+picker opened. See [session approval](session-approval.md) for the scope and
+limits of that live observation.
+
+## Chat-authorized notebook sessions — 2026-12-22
+
+The updated bridge exposes seven MCP tools, including notebook-session start
+and stop in both runtimes. `npm run check` and all 35 JavaScript tests pass.
+Rust formatting, Clippy with warnings denied, eight unit tests and the release
+build pass. No dependency or browser-permission additions were needed.
+
+The disposable Chromium smoke passed with existing popup-selected session
+behavior intact. The full browser suite passed through both actual Node and
+Rust MCP servers, sockets and native hosts. On a simulated Colab HTTPS origin,
+it started a session through MCP without popup approval, replaced source using
+real Monaco with verified readback, and clicked an exact **Run cell** button
+without individual approval. It checked the resulting fixture state, remaining
+quota, stale-snapshot rejection, Stop restoring the approval path, failed editor
+verification ending the session, and navigation revoking access. Policy tests
+cover origin/path rejection, missing/oversized consent and quota/time limits;
+background tests check that caller-supplied click flags cannot enable sessions.
+
+Colab HTML and the Run handler were local fixtures; no Google execution or
+signed-in profile was used. Chrome's native port was adapted through Playwright
+and only the temporary extension copy received fixture host permissions. The
+shipped manifest remains unchanged. This is not live-notebook validation of
+the new mode. Client-supplied chat authorization remains a trust assertion,
+not independently verified consent; see [the session trust boundary](session-approval.md#chat-authorized-colab-notebook-sessions).
+
+### Live Colab follow-up — 2026-12-22
+
+After reloading the extension and MCP server and explicitly sharing the notebook,
+the chat-authorized session started without popup approval. A replacement
+environment-check cell (813 UTF-16 units) passed exact Monaco source readback.
+After a fresh snapshot, the **Run cell** click completed without individual
+approval. A subsequent read showed Colab attempting to allocate a runtime,
+then refusing GPU access because of free-tier usage limits. The environment
+check did not execute; previous CUDA smoke output still displayed in the
+notebook was historical, not a new result.
+
+This verifies live session startup, editor replacement and Run click dispatch,
+but not successful code execution under the new mode. The session was stopped
+through MCP afterward. No compute was purchased, no CPU fallback selected,
+and no model downloaded. Notebook/account identifiers are omitted.

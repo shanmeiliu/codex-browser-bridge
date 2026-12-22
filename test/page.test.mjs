@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { pageOperation } from "../extension/page.js";
-function fixture() {
+function fixture(url = "https://example.com/path?secret=yes#private") {
   const dom = new JSDOM(
     '<title>Fixture</title><body><p>Hello world</p><label>Query<input id="query" aria-label="Query"></label><input id="password" type="password" value="PRIVATE"><input type="hidden" value="PRIVATE"><input type="file"><button id="go">Run</button><a href="javascript:alert(1)">Unsafe link</a></body>',
     {
-      url: "https://example.com/path?secret=yes#private",
+      url,
       runScripts: "outside-only",
     },
   );
@@ -27,6 +27,115 @@ function fixture() {
     );
   return { dom, run };
 }
+test("notebook sessions allow only main-document Monaco and exact Run cell controls", () => {
+  const { dom, run } = fixture("https://colab.research.google.com/drive/test");
+  const body = dom.window.document.body;
+  body.insertAdjacentHTML(
+    "beforeend",
+    '<button id="cell" aria-label="Run cell"></button><button>Run all</button><button>Save</button><div class="monaco-editor"><textarea class="inputarea" aria-label="Source"></textarea></div><form><button aria-label="Run cell"></button></form>',
+  );
+  let snapshot = run("read");
+  const cell = snapshot.elements.find((e) => e.label === "Run cell");
+  assert.deepEqual(Array.from(cell.notebookMethods), ["click"]);
+  assert.deepEqual(
+    Array.from(
+      snapshot.elements.find((e) => e.label === "Source").notebookMethods,
+    ),
+    ["fill"],
+  );
+  assert.equal(
+    snapshot.elements.find((e) => e.label === "Save").notebookMethods,
+    undefined,
+  );
+  assert.equal(
+    snapshot.elements.filter((e) => e.notebookMethods?.includes("click"))
+      .length,
+    1,
+  );
+  body.querySelector("#cell").setAttribute("aria-label", "Delete cell");
+  assert.throws(
+    () =>
+      run("click", {
+        snapshotId: snapshot.snapshotId,
+        elementId: cell.id,
+        sessionToken: cell.sessionToken,
+        notebookSession: true,
+        notebookUrl: "https://colab.research.google.com/drive/test",
+      }),
+    /changed/,
+  );
+  snapshot = run("read");
+  const source = snapshot.elements.find((e) => e.label === "Source");
+  const prepared = run("prepareEditor", {
+    snapshotId: snapshot.snapshotId,
+    elementId: source.id,
+    sessionToken: source.sessionToken,
+    notebookSession: true,
+    notebookUrl: "https://colab.research.google.com/drive/test",
+    text: "print(1)",
+  });
+  assert.equal(run("finishEditor", prepared).valid, true);
+  dom.window.close();
+});
+test("session identities bind a specific unchanged node and exclude risky controls", () => {
+  const { dom, run } = fixture();
+  const body = dom.window.document.body;
+  body.insertAdjacentHTML(
+    "beforeend",
+    '<button id="view">View</button><button type="button">Execute</button><a href="/next">Next</a><form><input aria-label="Form query"><button>Form button</button></form><textarea aria-label="Draft"></textarea>',
+  );
+  let snapshot = run("read");
+  const field = snapshot.elements.find((e) => e.label === "Query");
+  assert.deepEqual(Array.from(field.sessionMethods), ["fill"]);
+  for (const label of [
+    "Run",
+    "Execute",
+    "Next",
+    "Form query",
+    "Form button",
+    "Draft",
+  ])
+    assert.equal(
+      snapshot.elements.find((e) => e.label === label).sessionToken,
+      undefined,
+    );
+  const button = snapshot.elements.find((e) => e.label === "View");
+  assert.equal(
+    run("read").elements.find((e) => e.label === "View").sessionToken,
+    button.sessionToken,
+  );
+  const node = dom.window.document.getElementById("view");
+  node.replaceWith(node.cloneNode(true));
+  snapshot = run("read");
+  const replacement = snapshot.elements.find((e) => e.label === "View");
+  assert.notEqual(replacement.sessionToken, button.sessionToken);
+  assert.throws(
+    () =>
+      run("click", {
+        snapshotId: snapshot.snapshotId,
+        elementId: replacement.id,
+        sessionToken: button.sessionToken,
+      }),
+    /Session control/,
+  );
+  // Becoming a form control after inspection also prevents automatic dispatch.
+  snapshot = run("read");
+  const current = snapshot.elements.find((e) => e.label === "Query");
+  const form = dom.window.document.createElement("form");
+  body.append(form);
+  form.append(dom.window.document.getElementById("query"));
+  assert.throws(
+    () =>
+      run("fill", {
+        snapshotId: snapshot.snapshotId,
+        elementId: current.id,
+        sessionToken: current.sessionToken,
+        text: "blocked",
+      }),
+    /Session control/,
+  );
+  dom.window.close();
+});
 test("snapshot excludes password/hidden/file controls and returns only safe metadata", () => {
   const { dom, run } = fixture();
   const snapshot = run("read");

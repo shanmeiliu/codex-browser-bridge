@@ -24,7 +24,10 @@ for (const runtime of ["node", "rust"]) {
   );
   // Headless tests cannot grant toolbar activeTab. Fixture-only access is added
   // solely to this disposable extension copy, never the real manifest.
-  manifest.host_permissions = ["http://127.0.0.1/*"];
+  manifest.host_permissions = [
+    "http://127.0.0.1/*",
+    "https://colab.research.google.com/*",
+  ];
   await writeFile(join(extension, "manifest.json"), JSON.stringify(manifest));
   const crossServer = http.createServer((_request, response) => {
     response.setHeader("Content-Type", "text/html");
@@ -534,6 +537,116 @@ for (const runtime of ["node", "rust"]) {
     );
     assert.equal(await page.locator("[data-cbb-editor-target]").count(), 0);
     assert.ifError(relayError);
+    // Simulated Colab origin served entirely from our local fixture. No Google
+    // service or signed-in browser profile is used. Monaco remains real.
+    await context.route(
+      "https://colab.research.google.com/**",
+      async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        const local = await fetch(
+          `http://127.0.0.1:${httpServer.address().port}${path.startsWith("/monaco/") ? path : "/editor"}`,
+        );
+        await route.fulfill({
+          status: local.status,
+          contentType: local.headers.get("content-type"),
+          body: Buffer.from(await local.arrayBuffer()),
+        });
+      },
+    );
+    await page.goto(
+      "https://colab.research.google.com/drive/disposable-fixture",
+    );
+    await page.waitForFunction(() => window.editorReady);
+    await page.evaluate(() => {
+      const run = document.createElement("button");
+      run.setAttribute("aria-label", "Run cell");
+      run.textContent = "Run cell";
+      run.onclick = () => (document.body.dataset.ran = firstEditor.getValue());
+      document.body.prepend(run);
+    });
+    await page.bringToFront();
+    grantId = (await ui({ type: "SHARE_ACTIVE" })).result.activeGrantId;
+    const session = unwrap(
+      await call("browser_start_notebook_session", {
+        grantId,
+        authorization: "Please edit and run cells for this notebook test",
+      }),
+    );
+    assert.equal(session.kind, "notebook");
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "First editor source");
+    const autoFill = unwrap(
+      await call("browser_fill", {
+        grantId,
+        snapshotId: snapshot.snapshotId,
+        elementId: target.id,
+        text: "verified notebook source",
+      }),
+    );
+    assert.equal(autoFill.verified, true);
+    assert.equal((await ui({ type: "STATE" })).result.pending, null);
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "Run cell");
+    assert.equal(
+      unwrap(
+        await call("browser_click", {
+          grantId,
+          snapshotId: snapshot.snapshotId,
+          elementId: target.id,
+        }),
+      ).completed,
+      true,
+    );
+    assert.equal(
+      await page.locator("body").getAttribute("data-ran"),
+      "verified notebook source",
+    );
+    assert.equal((await ui({ type: "STATE" })).result.session.remaining, 48);
+    assert.equal(
+      (
+        await call("browser_click", {
+          grantId,
+          snapshotId: snapshot.snapshotId,
+          elementId: target.id,
+        })
+      ).isError,
+      true,
+    );
+    await call("browser_stop_notebook_session", { grantId });
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "Run cell");
+    result = call("browser_click", {
+      grantId,
+      snapshotId: snapshot.snapshotId,
+      elementId: target.id,
+    });
+    approval = await pending();
+    await ui({ type: "REJECT", id: approval.id });
+    assert.equal((await result).isError, true);
+    await call("browser_start_notebook_session", {
+      grantId,
+      authorization: "Continue editing and running the test notebook",
+    });
+    await page.evaluate(() => (window.monaco = undefined));
+    snapshot = await read();
+    target = snapshot.elements.find((e) => e.label === "First editor source");
+    assert.equal(
+      unwrap(
+        await call("browser_fill", {
+          grantId,
+          snapshotId: snapshot.snapshotId,
+          elementId: target.id,
+          text: "unverified",
+        }),
+      ).verified,
+      false,
+    );
+    assert.equal((await ui({ type: "STATE" })).result.session, null);
+    await page.reload();
+    assert.equal((await call("browser_read_tab", { grantId })).isError, true);
+    console.log(
+      `${runtime}: chat-authorized notebook fill/run, Stop, stale snapshot, failed verification and navigation revocation passed on a simulated Colab origin.`,
+    );
     console.log(
       `${runtime}: DOM, shadow/frame guards and approval/revocation passed. Real Monaco source replacement, Unicode/empty input, model readback, second-editor isolation and unsupported/read-only/swapped-model rejection passed. Chrome native port adapted by Playwright.`,
     );

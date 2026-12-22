@@ -6,6 +6,7 @@ test("extension requires explicit grant/approval and revokes access on navigatio
   let popupListener, nativeListener, disconnectListener, updated;
   const responses = [];
   const executions = [];
+  let currentUrl = "https://example.com/page";
   const connection = {
     postMessage: (message) => responses.push(message),
     disconnect() {
@@ -38,7 +39,7 @@ test("extension requires explicit grant/approval and revokes access on navigatio
       setBadgeBackgroundColor: async () => {},
     },
     tabs: {
-      query: async () => [{ id: 1, url: "https://example.com/page" }],
+      query: async () => [{ id: 1, url: currentUrl }],
       onUpdated: {
         addListener(fn) {
           updated = fn;
@@ -52,7 +53,7 @@ test("extension requires explicit grant/approval and revokes access on navigatio
           return [
             {
               documentId: "doc1",
-              result: { url: "https://example.com/page", title: "Shared" },
+              result: { url: currentUrl, title: "Shared" },
             },
           ];
         executions.push(request);
@@ -63,9 +64,38 @@ test("extension requires explicit grant/approval and revokes access on navigatio
               request.args[0] === "read"
                 ? {
                     snapshotId: "snapshot",
-                    elements: [{ id: "e1", label: "Run", fillable: false }],
+                    elements: [
+                      {
+                        id: "e3",
+                        label: "Run cell",
+                        sessionToken: "run-token",
+                        notebookMethods: ["click"],
+                      },
+                      {
+                        id: "e4",
+                        label: "Editor content",
+                        fillable: true,
+                        editor: "monaco",
+                        sessionToken: "editor-token",
+                        notebookMethods: ["fill"],
+                      },
+                      { id: "e1", label: "Run", fillable: false },
+                      {
+                        id: "e2",
+                        label: "Query",
+                        fillable: true,
+                        sessionToken: "query-token",
+                        sessionMethods: ["fill"],
+                      },
+                    ],
                   }
-                : { completed: true },
+                : request.world === "MAIN"
+                  ? { verified: true, storedSource: request.args[1] }
+                  : request.args[0] === "prepareEditor"
+                    ? { token: "editor-handoff" }
+                    : request.args[0] === "finishEditor"
+                      ? { valid: true }
+                      : { completed: true },
           },
         ];
       },
@@ -99,9 +129,27 @@ test("extension requires explicit grant/approval and revokes access on navigatio
     const state = await ui({ type: "SHARE_ACTIVE" });
     assert.equal(state.result.activeTabShared, true);
     const grantId = state.result.grants[0].id;
+    nativeListener({
+      id: "wrong-origin",
+      method: "startNotebookSession",
+      params: { grantId, authorization: "Edit and run the notebook" },
+    });
+    await sleep();
+    assert.equal(responses.at(-1).ok, false);
     nativeListener({ id: "1", method: "read", params: { grantId } });
     await sleep();
     assert.equal(responses.at(-1).ok, true);
+    assert.equal(
+      (
+        await ui({
+          type: "START_SESSION",
+          grantId,
+          snapshotId: "wrong",
+          choices: [{ token: "query-token", method: "fill" }],
+        })
+      ).ok,
+      false,
+    );
     nativeListener({
       id: "2",
       method: "click",
@@ -125,6 +173,48 @@ test("extension requires explicit grant/approval and revokes access on navigatio
       tabId: 1,
       documentIds: ["doc1"],
     });
+    await ui({ type: "REVIEW_SESSION", grantId });
+    const session = await ui({
+      type: "START_SESSION",
+      grantId,
+      snapshotId: "snapshot",
+      choices: [{ token: "query-token", method: "fill" }],
+    });
+    assert.equal(session.result.session.remaining, 50);
+    const before = executions.length;
+    nativeListener({
+      id: "session-fill",
+      method: "fill",
+      params: {
+        grantId,
+        snapshotId: "snapshot",
+        elementId: "e2",
+        text: "routine",
+      },
+    });
+    await sleep();
+    assert.equal(executions.length, before + 1);
+    assert.equal(responses.at(-1).ok, true);
+    assert.equal(executions.at(-1).args[1].sessionToken, "query-token");
+    assert.equal((await ui({ type: "STATE" })).result.session.remaining, 49);
+    nativeListener({
+      id: "stale-session",
+      method: "fill",
+      params: {
+        grantId,
+        snapshotId: "snapshot",
+        elementId: "e2",
+        text: "again",
+      },
+    });
+    await sleep();
+    assert.equal(
+      responses.at(-1).ok,
+      false,
+      "session never bypasses fresh snapshots",
+    );
+    await ui({ type: "STOP_SESSION" });
+    assert.equal((await ui({ type: "STATE" })).result.session, null);
     nativeListener({ id: "4", method: "read", params: { grantId } });
     await sleep();
     nativeListener({
@@ -136,6 +226,66 @@ test("extension requires explicit grant/approval and revokes access on navigatio
     updated(1, { status: "loading" });
     assert.equal(responses.at(-1).ok, false);
     assert.equal((await ui({ type: "STATE" })).result.grants.length, 0);
+    currentUrl = "https://colab.research.google.com/drive/fixture";
+    const notebook = (await ui({ type: "SHARE_ACTIVE" })).result.activeGrantId;
+    const request = async (id, method, extra = {}) => {
+      nativeListener({ id, method, params: { grantId: notebook, ...extra } });
+      await sleep();
+      return responses.find((r) => r.id === id);
+    };
+    assert.equal(
+      (await request("no-consent", "startNotebookSession")).ok,
+      false,
+    );
+    assert.equal(
+      (
+        await request("chat-start", "startNotebookSession", {
+          authorization: "Edit and run this notebook for the CUDA test",
+        })
+      ).ok,
+      true,
+    );
+    for (const [id, method, elementId] of [
+      ["auto-code", "fill", "e4"],
+      ["auto-run", "click", "e3"],
+    ]) {
+      await request(id + "-read", "read");
+      assert.equal(
+        (
+          await request(id, method, {
+            snapshotId: "snapshot",
+            elementId,
+            text: "print(1)",
+          })
+        ).ok,
+        true,
+      );
+      assert.equal((await ui({ type: "STATE" })).result.pending, null);
+    }
+    assert.equal((await ui({ type: "STATE" })).result.session.remaining, 48);
+    assert.equal(
+      (
+        await request("stale-auto", "click", {
+          snapshotId: "snapshot",
+          elementId: "e3",
+        })
+      ).ok,
+      false,
+    );
+    await request("chat-stop", "stopNotebookSession");
+    await request("stopped-read", "read");
+    await request("stopped-run", "click", {
+      snapshotId: "snapshot",
+      elementId: "e3",
+      notebookSession: true,
+      sessionToken: "run-token",
+    });
+    assert.equal(
+      (await ui({ type: "STATE" })).result.pending.id,
+      "stopped-run",
+      "caller parameters cannot enable a session",
+    );
+    await ui({ type: "REJECT", id: "stopped-run" });
   } finally {
     await ui({ type: "DISCONNECT" });
     delete globalThis.chrome;

@@ -38,7 +38,9 @@ There is one snapshot ID and one global sequence of element IDs across the
 inspected page. The injected world's private map retains exact node objects,
 owner documents, fingerprints and containing shadow/frame contexts. None of
 those DOM objects is sent to the MCP client. Actions still accept only IDs
-from the latest snapshot and require individual popup approval.
+from the latest snapshot. Individual popup approval is the default; explicitly
+selected eligible main-document controls can use a [bounded session](session-approval.md).
+Child-frame actions retain individual approval.
 
 Before execution, the helper rechecks the original node, its owner document,
 visibility/eligibility/fingerprint, containing root identities and frame

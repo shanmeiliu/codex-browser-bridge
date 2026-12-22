@@ -18,6 +18,7 @@ WebAssembly would still require JavaScript bindings here.
 Run from the repository root:
 
 ```bash
+node scripts/check-cargo-dependency-age.mjs
 cargo fmt --manifest-path rust/Cargo.toml --check
 cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
 cargo test --manifest-path rust/Cargo.toml --locked
@@ -27,8 +28,14 @@ npm test
 node test/rust-interop.mjs rust/target/release/codex-browser-bridge-rs
 ```
 
+The metadata check rejects young or yanked locked crates and checksum
+mismatches before compilation. CI also runs RustSec; see the
+[dependency policy](dependency-policy.md) and [Rust review](rust-dependency-review.md)
+for the audit commands, results and remaining upstream maintenance warning in
+the separate WeightForge project.
+
 The official [Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk)
-`rmcp` is pinned to 3.16.0 with default features disabled and only server/stdio
+`rmcp` is pinned to 3.12.1 with default features disabled and only server/stdio
 features enabled. Tokio handles local asynchronous I/O. Other direct dependencies
 are serde_json, tokio-util, futures-util, uuid and rustix (safe UID lookup);
 tempfile is test-only. Exact versions are tracked in `rust/Cargo.lock`.
@@ -115,7 +122,7 @@ or performance measurement). There is no speed or memory-improvement claim.
   response correlation, busy rejection and second-peer refusal; malformed reply
   disconnect; timeout and dropped-handler disconnect.
 - All four server/host combinations pass the same real MCP SDK-client tests:
-  Node/Node, Node/Rust, Rust/Node and Rust/Rust. Each covers discovery of the five
+  Node/Node, Node/Rust, Rust/Node and Rust/Rust. The original checks covered discovery of the five
   tools, disconnected errors, successful read framing, invalid UUID rejection,
   browser rejection forwarding, busy errors, client cancellation closing the
   native host, legacy `2025-06-18` initialization, EOF cleanup and SIGTERM before

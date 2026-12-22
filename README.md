@@ -17,7 +17,7 @@ No code has been installed in your Chrome profile merely by creating this repo.
 - Connects an official SDK MCP stdio server to an MV3 Chrome extension.
 - Lists only explicitly shared tabs; reads bounded page text/control snapshots.
 - Requests a click or text replacement using snapshot/element IDs.
-- Shows each requested mutation in the popup; requires your approval to execute.
+- Requires popup approval by default; offers bounded sessions for selected controls.
 - Revokes sharing on navigation/reload, close, disconnect or 15-minute expiry.
 - Keeps one request active at a time; no unbounded action queue.
 
@@ -166,15 +166,36 @@ Reject the first request once to check that nothing changes. Then approve a
 fresh request. Confirm that revoking access or reloading the tab makes further
 reads fail until it is shared again. No credentials or external service needed.
 
+## Continuous approval sessions
+
+To reduce repeat prompts, share a tab, then choose **Review this tab’s controls**
+in the popup. Select up to 20 control/action pairs and approve them for up to
+10 minutes and 50 actions. The **AUTO** badge shows an active session; use
+**Stop all sessions** to stop it. New or changed controls still ask. Code editors,
+forms, links and recognized sensitive actions remain individually approved in
+this selected-control mode.
+Only select controls whose behavior you trust: a page can attach unexpected
+effects to clicks or input events. See [session limits and safeguards](docs/session-approval.md).
+
+For Colab, explicit chat permission to edit and execute cells can instead
+authorize `browser_start_notebook_session` on one already shared notebook,
+without another popup click. It allows Monaco editing and **Run cell** for
+up to ten minutes/50 actions. **Stop all sessions** remains available. The
+bridge trusts the local client to convey your permission; it cannot verify
+chat history. Cell execution can access the runtime's files, network and
+mounted resources. See [scope and trust boundaries](docs/session-approval.md#chat-authorized-colab-notebook-sessions).
+
 ## MCP tools and limits
 
-| Tool                | Behavior                                                                 |
-| ------------------- | ------------------------------------------------------------------------ |
-| `browser_status`    | Connection status without reading page data                              |
-| `browser_list_tabs` | Metadata for user-shared tabs only                                       |
-| `browser_read_tab`  | Visible text, open roots/same-origin frames, controls and diagnostics    |
-| `browser_click`     | Request a click; explicit popup approval required                        |
-| `browser_fill`      | Approved text replacement in ordinary fields or supported Monaco editors |
+| Tool                             | Behavior                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------ |
+| `browser_status`                 | Connection status without reading page data                              |
+| `browser_list_tabs`              | Metadata for user-shared tabs only                                       |
+| `browser_read_tab`               | Visible text, open roots/same-origin frames, controls and diagnostics    |
+| `browser_click`                  | Click after individual or selected-control session approval              |
+| `browser_fill`                   | Approved text replacement in ordinary fields or supported Monaco editors |
+| `browser_start_notebook_session` | Start bounded Colab edit/run mode after explicit chat authorization      |
+| `browser_stop_notebook_session`  | Stop that notebook's session; running code is not interrupted            |
 
 Eight shared tabs maximum. Read output is bounded to 50,000 text characters
 and 100 controls, trimmed further to 200,000 UTF-8 JSON bytes when needed;
@@ -194,7 +215,8 @@ removes or changes the target (for example, a menu closes), dispatch stops and
 returns `completed: false`, `requiresInspection: true` and `dispatchedEvents`.
 Read the page before deciding what happened; do not automatically retry.
 Even `completed: true` confirms dispatch, not application success or a trusted
-browser gesture. Each action still requires individual approval.
+browser gesture. Individual approval is the default; selected eligible controls
+can use an explicitly approved [continuous session](docs/session-approval.md).
 
 The reader traverses up to 512 open shadow roots and 20,000 nodes, with at most
 16 nested shadow/frame boundaries. It reports truncation rather than silently

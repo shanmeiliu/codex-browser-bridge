@@ -88,6 +88,15 @@ li small {
   color: #9e3030;
   overflow-wrap: anywhere;
 }
+#session-feedback {
+  padding: 8px;
+  border-left: 3px solid #53776c;
+  background: #e5ece3;
+}
+#session-feedback.review-error {
+  color: #9e3030;
+  border-left-color: #9e3030;
+}
 #destination {
   overflow-wrap: anywhere;
 }
@@ -103,6 +112,21 @@ textarea {
 footer {
   font-size: 11px;
   color: #687970;
+}
+#session-controls {
+  max-height: 190px;
+  overflow: auto;
+}
+#session-controls label {
+  display: block;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.session-active {
+  padding: 8px;
+  background: #d7eddf;
+  color: #174c32;
+  border-radius: 6px;
 }
 [hidden] {
   display: none !important;

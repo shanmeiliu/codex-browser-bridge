@@ -28,6 +28,26 @@
       <p id="sharing-status" role="status"></p>
       <ul id="grants"></ul>
     </section>
+    <section>
+      <h2>Continuous session</h2>
+      <p>
+        Select up to 20 controls you trust to repeat for up to 10 minutes and 50
+        actions. Selected text fields may receive different text each time. New
+        or changed controls still ask. Code editors, forms, links and recognized
+        sensitive controls are excluded. Only select controls whose behavior you
+        trust.
+      </p>
+      <p id="session-status" role="status">Ask every time</p>
+      <button id="review-session">Review this tab’s controls</button>
+      <p id="session-feedback" role="status" aria-live="polite" hidden></p>
+      <div id="session-review" hidden>
+        <div id="session-controls"></div>
+        <button id="start-session">
+          Approve selected controls for 10 minutes
+        </button>
+      </div>
+      <button id="stop-session" class="secondary">Stop all sessions</button>
+    </section>
     <section id="approval" hidden>
       <span class="eyebrow">YOUR APPROVAL</span>
       <h2>Requested action</h2>
@@ -45,7 +65,7 @@
     </section>
     <footer>
       Start the MCP server before connecting. Badge “1” means an action needs
-      your approval here.
+      your approval here. Badge “AUTO” means a limited session is active.
     </footer>
     <script type="module" src="popup.js"></script>
   </body>

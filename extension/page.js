@@ -106,7 +106,64 @@ export function pageOperation(operation, params = {}) {
       node.getAttribute("href"),
       node.getAttribute("role"),
       label(node),
+      node.getAttribute("autocomplete"),
+      node.getAttribute("formaction"),
+      node.getAttribute("onclick"),
     ]);
+  // Tokens stay in this isolated document, bound to the same DOM object and
+  // fingerprint. Replaced/relabelled controls never inherit session approval.
+  const sessionNodes =
+    globalThis[`${key}_sessionNodes`] ||
+    (globalThis[`${key}_sessionNodes`] = new WeakMap());
+  const sessionMethods = (node, contexts) => {
+    if (
+      node.ownerDocument !== document ||
+      contexts.some((context) => context.kind === "frame") ||
+      isMonaco(node) ||
+      isAnchor(node) ||
+      node.form ||
+      node.closest("form,.CodeMirror,.cm-editor,[role=code]") ||
+      /password|one-time-code|cc-|username/i.test(
+        node.getAttribute("autocomplete") || "",
+      ) ||
+      /\b(run|execute|play|send|submit|save|publish|commit|delete|remove|upload|download|install|purchase|pay|buy|subscribe|checkout|sign|login|logout|account|password|secret|token|credential|authorize|permission|connect|share|confirm)\b/i.test(
+        label(node),
+      )
+    )
+      return [];
+    // Exact user-selected controls only, not a claim to infer page semantics.
+    if (
+      isInput(node) &&
+      ["text", "search"].includes(node.type) &&
+      fillable(node)
+    )
+      return ["fill"];
+    if (
+      (node.localName === "button" && node.type !== "reset") ||
+      (!["button", "input"].includes(node.localName) &&
+        node.getAttribute("role") === "button") ||
+      node.getAttribute("role") === "tab"
+    )
+      return ["click"];
+    return [];
+  };
+  const notebookMethods = (node, contexts) => {
+    if (
+      location.origin !== "https://colab.research.google.com" ||
+      (params.notebookSession &&
+        location.origin + location.pathname !== params.notebookUrl) ||
+      !/^\/(drive|notebooks)\/[A-Za-z0-9_-]+$/.test(location.pathname) ||
+      node.ownerDocument !== document ||
+      contexts.some((context) => context.kind === "frame") ||
+      node.form ||
+      node.closest("form")
+    )
+      return [];
+    if (isMonaco(node) && fillable(node)) return ["fill"];
+    if (node.localName === "button" && label(node) === "Run cell")
+      return ["click"];
+    return [];
+  };
   const allowed = (node) => {
     if (
       !visible(node) ||
@@ -217,16 +274,44 @@ export function pageOperation(operation, params = {}) {
       if (node.matches(controls) && allowed(node)) {
         if (elements.length < 100) {
           const id = `e${elements.length + 1}`;
+          const methods = sessionMethods(node, current.contexts);
+          const notebook = notebookMethods(node, current.contexts);
+          let identity = sessionNodes.get(node);
+          if (
+            !identity ||
+            identity.fingerprint !== fingerprint(node) ||
+            identity.contexts.length !== current.contexts.length ||
+            identity.contexts.some(
+              (context, index) =>
+                context.element !== current.contexts[index].element ||
+                context.root !== current.contexts[index].root,
+            )
+          ) {
+            identity = {
+              token: crypto.randomUUID(),
+              fingerprint: fingerprint(node),
+              contexts: current.contexts,
+            };
+            sessionNodes.set(node, identity);
+          }
           nodes.set(id, {
             node,
             document: node.ownerDocument,
             contexts: current.contexts,
             fingerprint: fingerprint(node),
+            sessionToken: identity.token,
           });
           elements.push({
             id,
             tag: node.localName,
             label: label(node),
+            ...(methods.length || notebook.length
+              ? {
+                  sessionToken: identity.token,
+                  sessionMethods: methods,
+                  notebookMethods: notebook,
+                }
+              : {}),
             fillable:
               fillable(node) &&
               (!isMonaco(node) || node.ownerDocument === document),
@@ -373,8 +458,23 @@ export function pageOperation(operation, params = {}) {
     throw new Error(
       "Target or containing frame/shadow root changed; read again",
     );
+  if (
+    params.sessionToken &&
+    (params.sessionToken !== target.sessionToken ||
+      !(params.notebookSession ? notebookMethods : sessionMethods)(
+        target.node,
+        target.contexts,
+      ).includes(operation === "prepareEditor" ? "fill" : operation))
+  )
+    throw new Error("Session control changed or now requires approval");
   const node = target.node,
     view = realm(node);
+  const sessionStillEligible = () =>
+    !params.sessionToken ||
+    (params.notebookSession ? notebookMethods : sessionMethods)(
+      node,
+      target.contexts,
+    ).includes(operation === "prepareEditor" ? "fill" : operation);
   // Consume before dispatch: a handler can mutate the page or throw. Never
   // leave a partially executed action available for replay.
   if (!["fill", "click", "prepareEditor"].includes(operation))
@@ -430,7 +530,7 @@ export function pageOperation(operation, params = {}) {
         "Target changed after dispatch; read the page before another action",
     });
     for (const type of ["mousedown", "mouseup"]) {
-      if (!targetValid()) return partial();
+      if (!targetValid() || !sessionStillEligible()) return partial();
       node.dispatchEvent(
         new view.MouseEvent(type, {
           bubbles: true,
@@ -446,7 +546,7 @@ export function pageOperation(operation, params = {}) {
       );
       dispatchedEvents.push(type);
     }
-    if (!targetValid()) return partial();
+    if (!targetValid() || !sessionStillEligible()) return partial();
     node.click();
   }
   return { completed: true, operation };

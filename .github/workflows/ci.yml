@@ -24,6 +24,18 @@ jobs:
           node-version: 24
           cache: npm
       - run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
+      - run: node scripts/check-cargo-dependency-age.mjs
+      - name: Audit Rust dependencies before compilation
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location \
+            https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz \
+            --output "$RUNNER_TEMP/cargo-audit.tgz"
+          printf '%s  %s\n' b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59 "$RUNNER_TEMP/cargo-audit.tgz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/cargo-audit.tgz" -C "$RUNNER_TEMP"
+          git clone --depth 1 https://github.com/RustSec/advisory-db.git "$RUNNER_TEMP/advisory-db"
+          "$RUNNER_TEMP/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit" audit \
+            --db "$RUNNER_TEMP/advisory-db" --no-fetch --no-yanked --deny warnings --file rust/Cargo.lock
       - run: cargo +1.96.0 fmt --manifest-path rust/Cargo.toml --check
       - run: cargo +1.96.0 clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
       - run: cargo +1.96.0 test --manifest-path rust/Cargo.toml --locked

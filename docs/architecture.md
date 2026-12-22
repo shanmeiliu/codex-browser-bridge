@@ -50,7 +50,9 @@ this is not a claim that all downstream model processing stays on-device.
    or CSS selectors. The model cannot access the stored DOM node objects.
 5. A mutation waits in the worker with a badge indicator. The popup displays
    the operation, target label, tab URL and exact fill text. Only messages from
-   the extension's own popup URL can share tabs or approve actions.
+   the extension's own popup URL can share tabs or approve individual actions.
+   A bounded notebook session may instead convey explicit chat authorization
+   through the trusted local client, as described below.
 6. On approval, the worker rechecks the grant/snapshot and executes in the
    exact document. The page helper rejects disconnected, disabled, sensitive,
    hidden or relabelled controls and changed link destinations. It invalidates
@@ -101,3 +103,21 @@ network-request tool, browser account setup, automatic uploads or shell/MCP
 configuration edits. Shared top-level pages must be HTTP(S); closed roots and
 cross-origin frames are not traversed. Profile registration and the
 approved-action workflow still needs real-profile user acceptance testing.
+
+## Selected-control session approvals
+
+The user-authorized [continuous session](session-approval.md) is an opt-in
+exception to individual approval. The popup enrolls up to twenty exact control
+identities/action pairs for ten minutes or fifty actions within a live tab grant.
+The isolated helper rechecks identity and eligibility; snapshots remain one-use.
+Only the popup can enable selected-control sessions. Sensitive exclusions, unknown controls and
+Monaco editing retain the individual path. No protocol or runtime change is
+needed. These controls are not a proof of page-action semantics; the user must
+trust the controls they select. Stop/revocation cannot undo a dispatched action.
+
+Chat-authorized notebook sessions are a separate local-MCP exception: the
+start/stop tools are forwarded by both runtimes. The worker restricts startup
+to a shared Colab notebook and the isolated helper rechecks Monaco/Run cell
+eligibility on the exact document. Ten-minute/50-action limits and all lifecycle
+revocations apply. The client supplies a consent assertion, not independently
+authenticated chat evidence. See [the trust boundary](session-approval.md#chat-authorized-colab-notebook-sessions).

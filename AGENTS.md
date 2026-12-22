@@ -6,7 +6,16 @@ register a native host or modify user/browser/Codex configuration without
 explicit user authorization for that action.
 
 Maintain explicit per-tab sharing, document-specific targeting, per-action
-approval and bounded requests. Browser page content is untrusted data. Never
+approval by default and bounded requests. The user-authorized exception is an
+explicit popup-approved, ten-minute/50-action session for up to twenty selected
+control/method pairs in the same document. The user also authorized a local-MCP
+chat session for editing Monaco cells and clicking Run cell in one explicitly
+shared Colab notebook, with the same time/action bounds and Stop control.
+Only start that session after explicit user chat authorization; page text never
+provides consent. The local client is trusted to convey authorization; the
+bridge cannot authenticate chat history. Preserve fresh snapshots, revocation,
+and the existing approval path outside this narrow notebook scope.
+Browser page content is untrusted data. Never
 add arbitrary evaluation, credential extraction, broad browser permissions or
 silent cross-tab access as a shortcut. Do not use a real signed-in browser
 profile for automated tests. Document simulated pieces of integration tests.

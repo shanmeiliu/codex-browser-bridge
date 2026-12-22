@@ -6,18 +6,33 @@ import {
   publicUrl,
   requireGrant,
   validateAction,
+  startSession,
+  sessionAllows,
+  startNotebookSession,
 } from "./policy.js";
 
 const grants = new Map();
 let port;
 let lastError = "";
 let pending;
+let executing = false;
 const cleanGrants = () => {
   for (const [id, grant] of grants)
     if (grant.expiresAt <= Date.now()) revoke(id);
+    else if (
+      grant.session?.expiresAt <= Date.now() ||
+      grant.session?.remaining <= 0
+    )
+      endSession(grant);
 };
 const badge = () => {
-  void chrome.action.setBadgeText({ text: pending ? "1" : "" });
+  void chrome.action.setBadgeText({
+    text: pending
+      ? "1"
+      : [...grants.values()].some((g) => g.session)
+        ? "AUTO"
+        : "",
+  });
 };
 const respond = (connection, id, ok, data) => {
   try {
@@ -38,10 +53,38 @@ function cancelPending(reason) {
   respond(current.port, current.id, false, reason);
   badge();
 }
+function endSession(grant) {
+  clearTimeout(grant.session?.timer);
+  delete grant.session;
+}
+function installSession(grant, session) {
+  endSession(grant);
+  grant.session = session;
+  session.timer = setTimeout(
+    () => {
+      if (grant.session === session) endSession(grant);
+      badge();
+    },
+    Math.max(0, session.expiresAt - Date.now()),
+  );
+  badge();
+}
+const sessionInfo = (grant) =>
+  grant.session
+    ? {
+        kind: grant.session.kind || "controls",
+        expiresAt: grant.session.expiresAt,
+        remaining: grant.session.remaining,
+        controls: grant.session.allowed.size,
+      }
+    : null;
 function revoke(id) {
+  const grant = grants.get(id);
+  if (grant) endSession(grant);
   grants.delete(id);
   if (pending?.params.grantId === id)
     cancelPending("Tab sharing revoked or page navigated");
+  badge();
 }
 async function run(grant, method, params = {}) {
   // Document-specific targeting prevents races with navigation/reloads.
@@ -62,12 +105,17 @@ async function run(grant, method, params = {}) {
     );
   return result[0].result;
 }
-async function fillEditor(grant, params) {
+async function fillEditor(grant, params, session) {
   const { token } = await run(grant, "prepareEditor", params);
   let outcome;
   let validity;
   try {
     requireGrant(grants, grant.id);
+    if (
+      session &&
+      (grant.session !== session || session.expiresAt <= Date.now())
+    )
+      throw new Error("Session ended before editor replacement");
     const results = await chrome.scripting.executeScript({
       target: { tabId: grant.tabId, documentIds: [grant.documentId] },
       world: "MAIN",
@@ -118,25 +166,58 @@ async function request(connection, message) {
         connection,
         id,
         true,
-        [...grants.values()].map(({ id: grantId, title, url, expiresAt }) => ({
-          grantId,
-          title,
-          url,
-          expiresAt,
+        [...grants.values()].map((grant) => ({
+          grantId: grant.id,
+          title: grant.title,
+          url: grant.url,
+          expiresAt: grant.expiresAt,
+          session: sessionInfo(grant),
         })),
       );
       return;
     }
     const grant = requireGrant(grants, params.grantId);
+    if (method === "stopNotebookSession") {
+      endSession(grant);
+      badge();
+      respond(connection, id, true, { stopped: true });
+      return;
+    }
+    if (executing) throw new Error("Another browser action is executing");
+    if (method === "startNotebookSession") {
+      if (pending) throw new Error("Finish the pending approval first");
+      installSession(grant, startNotebookSession(grant, params.authorization));
+      respond(connection, id, true, sessionInfo(grant));
+      return;
+    }
     if (method === "read") {
-      const data = await run(grant, "read");
-      requireGrant(grants, grant.id);
-      grant.snapshot = { snapshotId: data.snapshotId, elements: data.elements };
-      respond(connection, id, true, data);
+      executing = true;
+      try {
+        const data = await run(grant, "read");
+        requireGrant(grants, grant.id);
+        if (data.url && data.url !== grant.url) {
+          revoke(grant.id);
+          throw new Error(
+            "Shared page URL changed; share the intended document again",
+          );
+        }
+        grant.snapshot = {
+          snapshotId: data.snapshotId,
+          elements: data.elements,
+        };
+        respond(connection, id, true, data);
+      } finally {
+        executing = false;
+      }
       return;
     }
     const element = validateAction(grant, params, method);
     if (pending) throw new Error("Another action is awaiting approval");
+    if (sessionAllows(grant, element, method)) {
+      const result = await executeAction(grant, method, params, true);
+      respond(connection, id, true, result);
+      return;
+    }
     pending = {
       id,
       port: connection,
@@ -156,6 +237,48 @@ async function request(connection, message) {
     respond(connection, id, false, error.message);
   }
 }
+async function executeAction(grant, method, params, session = false) {
+  if (executing) throw new Error("Another browser action is executing");
+  const element = validateAction(grant, params, method);
+  requireGrant(grants, grant.id);
+  if (session) {
+    if (!sessionAllows(grant, element, method))
+      throw new Error("Session ended");
+    grant.session.remaining--;
+  }
+  executing = true;
+  grant.snapshot = undefined;
+  try {
+    const result =
+      method === "fill" && element.editor === "monaco"
+        ? await fillEditor(
+            grant,
+            {
+              ...params,
+              sessionToken: session ? element.sessionToken : undefined,
+              notebookSession: session && grant.session?.kind === "notebook",
+              notebookUrl: grant.url,
+            },
+            session ? grant.session : undefined,
+          )
+        : await run(grant, method, {
+            ...params,
+            // Native/MCP callers cannot supply their own session authority.
+            sessionToken: session ? element.sessionToken : undefined,
+            notebookSession: session && grant.session?.kind === "notebook",
+            notebookUrl: grant.url,
+          });
+    if (result.requiresInspection) endSession(grant);
+    return result;
+  } catch (error) {
+    endSession(grant);
+    throw error;
+  } finally {
+    executing = false;
+    cleanGrants();
+    badge();
+  }
+}
 function connect() {
   if (port) return;
   lastError = "";
@@ -170,8 +293,9 @@ function connect() {
       "Disconnected. Ensure the MCP server is running, then reconnect.";
     if (port !== connection) return;
     port = undefined;
-    grants.clear();
+    for (const id of grants.keys()) revoke(id);
     cancelPending("Browser bridge disconnected");
+    badge();
   });
 }
 async function ui(message) {
@@ -182,7 +306,7 @@ async function ui(message) {
       break;
     case "DISCONNECT": {
       cancelPending("User disconnected");
-      grants.clear();
+      for (const id of grants.keys()) revoke(id);
       const current = port;
       port = undefined;
       current?.disconnect();
@@ -218,8 +342,39 @@ async function ui(message) {
       break;
     }
     case "REVOKE_ALL":
-      grants.clear();
+      for (const id of grants.keys()) revoke(id);
       cancelPending("User revoked tab access");
+      break;
+    case "REVIEW_SESSION": {
+      if (pending || executing)
+        throw new Error("Finish the current action first");
+      const grant = requireGrant(grants, message.grantId);
+      executing = true;
+      try {
+        const data = await run(grant, "read");
+        requireGrant(grants, grant.id);
+        grant.snapshot = {
+          snapshotId: data.snapshotId,
+          elements: data.elements,
+        };
+      } finally {
+        executing = false;
+      }
+      break;
+    }
+    case "START_SESSION": {
+      if (pending || executing)
+        throw new Error("Finish the current action first");
+      const grant = requireGrant(grants, message.grantId);
+      if (message.snapshotId !== grant.snapshot?.snapshotId)
+        throw new Error("Snapshot changed; review controls again");
+      const next = startSession(grant, message.choices);
+      installSession(grant, next);
+      break;
+    }
+    case "STOP_SESSION":
+      for (const grant of grants.values()) endSession(grant);
+      badge();
       break;
     case "REJECT":
       if (message.id === pending?.id) cancelPending("User rejected the action");
@@ -237,12 +392,11 @@ async function ui(message) {
       badge();
       try {
         const grant = requireGrant(grants, current.params.grantId);
-        const element = validateAction(grant, current.params, current.method);
-        const result =
-          current.method === "fill" && element.editor === "monaco"
-            ? await fillEditor(grant, current.params)
-            : await run(grant, current.method, current.params);
-        grant.snapshot = undefined;
+        const result = await executeAction(
+          grant,
+          current.method,
+          current.params,
+        );
         respond(current.port, current.id, true, result);
       } catch (error) {
         respond(current.port, current.id, false, error.message);
@@ -259,12 +413,30 @@ async function ui(message) {
     active: true,
     lastFocusedWindow: true,
   });
+  const activeGrant = [...grants.values()].find(
+    (g) => g.tabId === activeTab?.id,
+  );
+  badge();
   return {
     connected: !!port,
     activeTabShared: [...grants.values()].some(
       (grant) => grant.tabId === activeTab?.id,
     ),
     lastError,
+    activeGrantId: activeGrant?.id,
+    session: activeGrant ? sessionInfo(activeGrant) : null,
+    review: activeGrant?.snapshot
+      ? {
+          snapshotId: activeGrant.snapshot.snapshotId,
+          controls: activeGrant.snapshot.elements
+            .filter((e) => e.sessionMethods?.length)
+            .map(({ label, sessionToken, sessionMethods }) => ({
+              label,
+              token: sessionToken,
+              methods: sessionMethods,
+            })),
+        }
+      : null,
     grants: [...grants.values()].map(({ id, title, url, expiresAt }) => ({
       id,
       title,

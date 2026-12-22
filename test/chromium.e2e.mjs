@@ -21,7 +21,7 @@ await writeFile(join(extension, "manifest.json"), JSON.stringify(manifest));
 const server = http.createServer((_request, response) => {
   response.setHeader("Content-Type", "text/html");
   response.end(
-    '<!doctype html><title>Browser Bridge fixture</title><label>Query <input aria-label="Query" id="query"></label><input type="password" value="secret"><button style="opacity:0">Invisible</button><button id="run">Run</button><p id="result">Not run</p><script>document.querySelector("#run").onclick=()=>document.querySelector("#result").textContent="Ran: "+document.querySelector("#query").value</script>',
+    '<!doctype html><title>Browser Bridge fixture</title><label>Query <input aria-label="Query" id="query"></label><input type="password" value="secret"><button style="opacity:0">Invisible</button><button id="run">Run</button><div role="button" id="view">View</div><p id="result">Not run</p><script>document.querySelector("#view").onclick=()=>document.body.dataset.view="selected";document.querySelector("#run").onclick=()=>document.querySelector("#result").textContent="Ran: "+document.querySelector("#query").value</script>',
   );
 });
 server.listen(0, "127.0.0.1");
@@ -104,7 +104,7 @@ try {
   const field = first.result.elements.find((e) => e.label === "Query");
   assert.ok(field?.fillable);
   assert.ok(!first.result.elements.some((e) => e.label === "Invisible"));
-  assert.equal(first.result.elements.length, 2);
+  assert.equal(first.result.elements.length, 3);
   assert.ok(!JSON.stringify(first.result).includes("secret"));
   const fillId = await send("fill", {
     grantId,
@@ -135,6 +135,104 @@ try {
     await page.locator("#result").innerText(),
     "Ran: Hello from MCP",
   );
+  await page.bringToFront();
+  // Exercise the actual popup event handlers, not just background messages.
+  // evaluate clicks keep the fixture tab active; this test opens the popup UI
+  // in a normal extension page because headless Chrome has no toolbar popup.
+  await popup.waitForFunction(
+    () => !document.getElementById("review-session").disabled,
+  );
+  await popup.evaluate(() => document.getElementById("review-session").click());
+  await popup.waitForFunction(
+    () => !document.getElementById("session-review").hidden,
+  );
+  assert.match(
+    await popup.locator("#session-feedback").innerText(),
+    /2 eligible controls/,
+  );
+  assert.equal(await popup.locator("#session-controls input").count(), 2);
+  const review = await ui({ type: "STATE" });
+  const candidate = review.result.review.controls.find(
+    (e) => e.label === "Query",
+  );
+  assert.ok(candidate);
+  assert.ok(!review.result.review.controls.some((e) => e.label === "Run"));
+  await popup.evaluate(() => {
+    for (const checkbox of document.querySelectorAll("#session-controls input"))
+      checkbox.click();
+    document.getElementById("start-session").click();
+  });
+  await popup.waitForFunction(() =>
+    document
+      .getElementById("session-status")
+      .textContent.includes("Session active"),
+  );
+  assert.equal((await ui({ type: "STATE" })).result.session.remaining, 50);
+  for (const text of ["Continuous one", "Continuous two"]) {
+    const snapshot = (await reply(await send("read", { grantId }))).result;
+    const target = snapshot.elements.find((e) => e.label === "Query");
+    const outcome = await reply(
+      await send("fill", {
+        grantId,
+        snapshotId: snapshot.snapshotId,
+        elementId: target.id,
+        text,
+      }),
+    );
+    assert.equal(outcome.ok, true);
+    assert.equal(await page.locator("#query").inputValue(), text);
+    assert.equal((await ui({ type: "STATE" })).result.pending, null);
+  }
+  const clickSnapshot = (await reply(await send("read", { grantId }))).result;
+  const view = clickSnapshot.elements.find((e) => e.label === "View");
+  assert.equal(
+    (
+      await reply(
+        await send("click", {
+          grantId,
+          snapshotId: clickSnapshot.snapshotId,
+          elementId: view.id,
+        }),
+      )
+    ).ok,
+    true,
+  );
+  assert.equal(
+    await page.locator("body").getAttribute("data-view"),
+    "selected",
+  );
+  assert.equal((await ui({ type: "STATE" })).result.session.remaining, 47);
+  // Sensitive code execution remains a separate approval even within a session.
+  const executionSnapshot = (await reply(await send("read", { grantId })))
+    .result;
+  const execution = executionSnapshot.elements.find((e) => e.label === "Run");
+  const executionId = await send("click", {
+    grantId,
+    snapshotId: executionSnapshot.snapshotId,
+    elementId: execution.id,
+  });
+  assert.equal((await ui({ type: "STATE" })).result.pending.id, executionId);
+  await ui({ type: "REJECT", id: executionId });
+  assert.equal((await reply(executionId)).ok, false);
+  await ui({ type: "STOP_SESSION" });
+  const stoppedSnapshot = (await reply(await send("read", { grantId }))).result;
+  const stoppedId = await send("fill", {
+    grantId,
+    snapshotId: stoppedSnapshot.snapshotId,
+    elementId: stoppedSnapshot.elements.find((e) => e.label === "Query").id,
+    text: "must ask",
+  });
+  assert.equal((await ui({ type: "STATE" })).result.pending.id, stoppedId);
+  assert.equal(await page.locator("#query").inputValue(), "Continuous two");
+  await ui({ type: "REJECT", id: stoppedId });
+  // Start again to verify navigation revokes an active session as well as sharing.
+  const nextReview = await ui({ type: "REVIEW_SESSION", grantId });
+  await ui({
+    type: "START_SESSION",
+    grantId,
+    snapshotId: nextReview.result.review.snapshotId,
+    choices: [{ token: candidate.token, method: "fill" }],
+  });
   await page.reload();
   for (
     let i = 0;
@@ -143,6 +241,7 @@ try {
   )
     await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal((await ui({ type: "STATE" })).result.grants.length, 0);
+  assert.equal((await ui({ type: "STATE" })).result.session, null);
   await popup.bringToFront();
   await popup.reload();
   await popup.getByText("No tabs shared").waitFor();
@@ -150,7 +249,7 @@ try {
   await mkdir("artifacts", { recursive: true });
   await popup.locator("body").screenshot({ path: "artifacts/popup.png" });
   console.log(
-    "Real Chromium passed: load extension, document snapshot, approval-gated fill/click, navigation revocation, popup rendering. Native port and toolbar grant were simulated as documented.",
+    "Real Chromium passed: load extension, document snapshot, approval-gated fill/click, session fill/click, sensitive-action gating, stop/navigation revocation, popup rendering. Native port and toolbar grant were simulated as documented.",
   );
 } finally {
   await context?.close();

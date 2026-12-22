@@ -59,6 +59,30 @@ avoids Node in production; browser extension code remains JavaScript and the
 development editor fixture uses npm packages. This npm age check does not
 claim to audit Cargo dependency ages or Rust advisories.
 
+The separate [Rust dependency review](rust-dependency-review.md) records the
+2026-12-21 Cargo audit, release-age exceptions, yanked versions and the findings
+for the local WeightForge GPU experiments. The follow-up remediation is
+recorded there separately from the initial scan.
+
+For Cargo updates, run the metadata check before compiling. It checks every
+locked registry version, including optional and platform-specific packages,
+for the fourteen-day minimum, yanked status and registry checksum agreement:
+
+```bash
+node scripts/check-cargo-dependency-age.mjs
+# Additional lockfile paths can be supplied, including those from other projects.
+cargo audit --file rust/Cargo.lock
+```
+
+The metadata check requires no npm packages and runs before compilation in the
+Rust CI job, followed by a RustSec scan using the checksum-pinned official
+cargo-audit 0.23.0 Linux binary and a freshly fetched advisory database. The
+advisory scan rejects warnings too; yank checks come from the metadata step.
+The metadata parser supports Cargo-generated version 4 lockfiles and rejects
+unsupported formats or sources. Registry errors fail the check. RustSec scans
+remain a separate check using a reviewed installation of cargo-audit; the age
+check alone does not identify vulnerable packages. Keep `--locked` on builds.
+
 References: [npm release-age configuration](https://docs.npmjs.com/cli/v11/using-npm/config/#min-release-age),
 [npm install-script behavior](https://docs.npmjs.com/cli/v11/using-npm/config/#ignore-scripts),
 [DOMPurify advisory](https://github.com/advisories/GHSA-hrxw-jjj6-2g2j),

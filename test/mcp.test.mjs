@@ -53,7 +53,9 @@ test(
         "browser_fill",
         "browser_list_tabs",
         "browser_read_tab",
+        "browser_start_notebook_session",
         "browser_status",
+        "browser_stop_notebook_session",
       ]);
       const call = async (name, args = {}) =>
         client.callTool({ name, arguments: args });
@@ -197,7 +199,7 @@ test(
       write({ id: 2, method: "tools/list", params: {} });
       const listed = JSON.parse((await iterator.next()).value);
       assert.equal(listed.id, 2);
-      assert.equal(listed.result.tools.length, 5);
+      assert.equal(listed.result.tools.length, 7);
       child.stdin.end();
       assert.equal((await exit)[0], 0);
       await assert.rejects(stat(join(directory, "bridge.sock")), {
