@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Help choose the narration for the Codex Browser Bridge demo. Compare Bella, Heart, and Emma, generated locally with Kokoro-82M."
+    />
+    <title>Choose the demo voice · Codex Browser Bridge</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #101820;
+        color: #eef4f6;
+        font:
+          17px/1.65 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 64px 24px 48px;
+      }
+      .eyebrow {
+        color: #97d7c2;
+        text-transform: uppercase;
+        letter-spacing: 0.13em;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      h1 {
+        font-size: clamp(32px, 7vw, 48px);
+        line-height: 1.15;
+        letter-spacing: -0.035em;
+        margin: 14px 0 20px;
+      }
+      h2 {
+        margin: 0;
+        font-size: 25px;
+      }
+      p {
+        margin: 12px 0;
+      }
+      .muted,
+      small {
+        color: #afc2cb;
+      }
+      small {
+        font-size: 14px;
+        font-weight: 400;
+      }
+      blockquote {
+        margin: 28px 0;
+        padding: 8px 0 8px 20px;
+        border-left: 3px solid #68bba0;
+        color: #c1d5dd;
+      }
+      section {
+        padding: 22px;
+        margin: 18px 0;
+        border: 1px solid #405660;
+        border-radius: 16px;
+        background: #17232d;
+      }
+      audio {
+        display: block;
+        width: 100%;
+        margin: 18px 0 10px;
+      }
+      a {
+        color: #a0e8d0;
+        text-underline-offset: 3px;
+      }
+      .prompt {
+        padding: 18px 22px;
+        border-radius: 12px;
+        background: #203e39;
+        margin: 28px 0;
+      }
+      footer {
+        border-top: 1px solid #405660;
+        margin-top: 36px;
+        padding-top: 20px;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="eyebrow">Codex Browser Bridge · Voice auditions</p>
+      <h1>Which voice should narrate the demo?</h1>
+      <p>Three voices, one introduction. Have a listen and help me choose.</p>
+      <p class="muted">
+        AI-generated with the free, local Kokoro-82M model. Same text and speed
+        setting; Emma has a British accent.
+      </p>
+      <blockquote>
+        Codex Browser Bridge connects a terminal coding agent to Chrome tabs you
+        choose. This walkthrough uses the real extension and local MCP bridge,
+        with a scripted client and a harmless demo page.
+      </blockquote>
+      <section aria-labelledby="bella">
+        <h2 id="bella">Bella <small>af_bella · American English</small></h2>
+        <audio controls preload="metadata" aria-label="Listen to Bella">
+          <source src="af_bella.wav" type="audio/wav" />
+          <a href="af_bella.wav">Download Bella's sample</a>
+        </audio>
+        <small>13.1 seconds</small>
+      </section>
+      <section aria-labelledby="heart">
+        <h2 id="heart">Heart <small>af_heart · American English</small></h2>
+        <audio controls preload="metadata" aria-label="Listen to Heart">
+          <source src="af_heart.wav" type="audio/wav" />
+          <a href="af_heart.wav">Download Heart's sample</a>
+        </audio>
+        <small>12.9 seconds</small>
+      </section>
+      <section aria-labelledby="emma">
+        <h2 id="emma">Emma <small>bf_emma · British English</small></h2>
+        <audio controls preload="metadata" aria-label="Listen to Emma">
+          <source src="bf_emma.wav" type="audio/wav" />
+          <a href="bf_emma.wav">Download Emma's sample</a>
+        </audio>
+        <small>11.6 seconds</small>
+      </section>
+      <p class="prompt">
+        Got a favorite? Send me <strong>Bella</strong>, <strong>Heart</strong>,
+        or <strong>Emma</strong> in our chat. This page doesn't collect votes.
+      </p>
+      <footer>
+        <p>
+          <a href="https://github.com/shanmeiliu/codex-browser-bridge"
+            >Codex Browser Bridge on GitHub</a
+          >
+          — an independent community project.
+        </p>
+        <p class="muted">
+          Generated on CPU with Kokoro v1.0 and kokoro-onnx 0.4.9, speed 1.0,
+          using espeak-ng phonemization. These are prerecorded auditions, not
+          live browser inference.
+        </p>
+        <p>
+          <a href="https://huggingface.co/hexgrad/Kokoro-82M"
+            >Kokoro model · Apache-2.0</a
+          >
+          ·
+          <a href="https://github.com/thewh1teagle/kokoro-onnx"
+            >kokoro-onnx · MIT</a
+          >
+        </p>
+      </footer>
+    </main>
+  </body>
+</html>

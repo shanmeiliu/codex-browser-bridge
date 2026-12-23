@@ -1,0 +1,65 @@
+[
+  {
+    "id": "intro",
+    "title": "A browser bridge for your terminal agent",
+    "point": "Choose the tab. Keep control.",
+    "minimumSeconds": 12,
+    "narration": "Codex Browser Bridge connects a terminal coding agent to Chrome tabs you choose. This walkthrough uses the real extension and local MCP bridge, with a scripted client and a harmless demo page."
+  },
+  {
+    "id": "share",
+    "title": "Share one tab explicitly",
+    "point": "Connect → get a connection code → share",
+    "minimumSeconds": 16,
+    "narration": "Connect the extension, then ask your chat to call browser status. Match its connection code and share the intended tab. Installing the extension alone does not give the agent access to every page."
+  },
+  {
+    "id": "read",
+    "title": "Inspect the shared page",
+    "point": "A bounded snapshot, with current controls",
+    "minimumSeconds": 14,
+    "narration": "The client can now read visible page text and supported controls. The bridge returns a fresh snapshot and element identifiers. It does not offer an arbitrary JavaScript evaluator or a way to extract browser cookies."
+  },
+  {
+    "id": "pending",
+    "title": "A request is not an approval",
+    "point": "The field stays unchanged while approval is pending",
+    "minimumSeconds": 14,
+    "narration": "Here the client requests a text replacement. The extension shows the exact proposed text and waits. Notice that the browser field is still empty. Individual approval is the default."
+  },
+  {
+    "id": "approve",
+    "title": "Approve the exact change",
+    "point": "One approved action, then a fresh snapshot",
+    "minimumSeconds": 12,
+    "narration": "Approving applies the requested edit to that document. The client gets a completion result and must inspect the page again before another action. The prompts and approvals in this recording are scripted."
+  },
+  {
+    "id": "click",
+    "title": "Clicks follow the same approval path",
+    "point": "Preview the message, then verify the result",
+    "minimumSeconds": 14,
+    "narration": "The same flow applies to clicks. The client requests the preview button, the extension asks for approval, and the page displays the result. Supported actions are bounded, and a busy bridge rejects competing work."
+  },
+  {
+    "id": "clients",
+    "title": "Two clients. Separately assigned tabs.",
+    "point": "Another client cannot use your tab grant",
+    "minimumSeconds": 18,
+    "narration": "Multiple independent MCP clients can use the same bridge. Each shared tab belongs to one connection. Here client B cannot read client A's tab, but can receive its own tab. Chats sharing one client connection also share its access."
+  },
+  {
+    "id": "revoke",
+    "title": "Revoke access visibly",
+    "point": "Stop sharing → subsequent reads fail",
+    "minimumSeconds": 14,
+    "narration": "Stop sharing removes the grants. A later read is rejected. Navigation, disconnects and expiry also end sharing. Bounded approval sessions are available for repeated actions; stopping access cannot undo an action that already ran."
+  },
+  {
+    "id": "outro",
+    "title": "Try Codex Browser Bridge",
+    "point": "github.com/shanmeiliu/codex-browser-bridge",
+    "minimumSeconds": 13,
+    "narration": "The project is open source, with Node and optional Rust bridges. Start with the installation guide on GitHub. It is an independent community project, installed as an unpacked extension, with supported controls and current limitations documented."
+  }
+]

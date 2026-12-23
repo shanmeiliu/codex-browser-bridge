@@ -11,6 +11,10 @@ by the bridge itself.
 
 Independent community project; not an official OpenAI extension.
 
+[Help choose the demo narration: Bella, Heart or Emma](https://shanmeiliu.github.io/codex-browser-bridge/)
+— three short samples generated locally with Kokoro. See
+[generation and hosting details](docs/voice-samples.md).
+
 [Install the Chrome extension and MCP server](#install-locally) ·
 [Use the Rust runtime](docs/rust-bridge.md) ·
 [Connect multiple MCP clients](docs/multi-session.md) ·
