@@ -25,7 +25,7 @@ const TOOLS: [(&str, &str, &str); 7] = [
     ),
     (
         "browser_list_tabs",
-        "List only tabs explicitly shared by the user in the extension, not all browser tabs.",
+        "List only tabs explicitly assigned to this MCP client in the extension. Call browser_status for this client’s session code. Other clients’ tabs are invisible.",
         "list",
     ),
     (
@@ -174,13 +174,11 @@ impl ServerHandler for Bridge {
             Err(error) => return Ok(CallToolResult::error(vec![Content::text(error)]).into()),
         };
         let result = if method == "status" {
-            CallToolResult::success(vec![Content::text(
-                json!({
-                    "connected":self.0.connected(),
-                    "scope":"User-shared tabs only; actions require approval or an explicitly chat-authorized notebook session."
-                })
-                .to_string(),
-            )])
+            let mut status = self.0.status().await;
+            status["scope"] = json!(
+                "Tabs assigned to this MCP client only; actions require approval or an explicitly chat-authorized notebook session."
+            );
+            CallToolResult::success(vec![Content::text(status.to_string())])
         } else {
             match self.0.request(method, params, context.ct).await {
                 Ok(value) => CallToolResult::success(vec![Content::text(

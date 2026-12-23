@@ -1,7 +1,9 @@
 use std::io;
 
 use serde_json::Value;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+#[cfg(test)]
+use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::io::{AsyncWrite, AsyncWriteExt};
 
 pub const MAX_FRAME: usize = 256 * 1024;
 
@@ -18,6 +20,7 @@ pub fn encode(value: &Value) -> io::Result<Vec<u8>> {
 }
 
 // A cancelled read must close the stream; partial headers are not resumable.
+#[cfg(test)]
 pub async fn read(reader: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<Value>> {
     let mut header = [0; 4];
     if reader.read(&mut header[..1]).await? == 0 {

@@ -1,5 +1,10 @@
 # Continuous approval sessions
 
+In the [multi-session transport](multi-session.md), every grant and continuous
+approval session belongs to one MCP client. Sharing a tab with a different client
+rotates the grant and clears approvals; another client cannot start or stop a
+notebook session using that grant.
+
 Per-action approval remains the default. A user can pre-approve a small set
 of controls in a shared document, allowing repeat use without reopening the
 approval popup for every click or text replacement. No new browser permission,

@@ -118,7 +118,7 @@ async function session(runtime) {
   try {
     await client.connect(transport);
     const mcpReadyMs = performance.now() - started;
-    assert.equal((await client.listTools()).tools.length, 5);
+    assert.equal((await client.listTools()).tools.length, 7);
     const native = launch(runtime, "native-host");
     const hostStarted = performance.now();
     host = spawn(native.command, native.args, {
@@ -130,6 +130,10 @@ async function session(runtime) {
     host.stdout.on("data", (chunk) => {
       try {
         for (const request of decoder.push(chunk)) {
+          if (request.event) {
+            host.stdin.write(encodeFrame({ event: "ready", version: 2 }));
+            continue;
+          }
           assert.ok(["list", "read"].includes(request.method));
           host.stdin.write(
             encodeFrame({
@@ -224,6 +228,8 @@ const results = {
     startupTrials,
     binary,
     protocol: "SDK-negotiated",
+    architecture:
+      "v2: native-host-owned broker, one MCP client; status includes a broker round trip",
     order:
       "alternating runtime order by trial; rotating workload order by trial",
     memory: "Untimed RSS snapshots, not peak RSS or unique physical footprint",

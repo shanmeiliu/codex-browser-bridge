@@ -5,7 +5,6 @@ import { Broker } from "./broker.mjs";
 import { socketPath } from "./paths.mjs";
 
 const broker = new Broker(socketPath());
-await broker.listen();
 const reply = (value) => ({
   content: [{ type: "text", text: JSON.stringify(value) }],
 });
@@ -71,14 +70,14 @@ const handle = serveStdio(() => {
     },
     async () =>
       reply({
-        connected: broker.connected,
+        ...(await broker.status()),
         scope:
-          "User-shared tabs only; actions require approval or an explicitly chat-authorized notebook session.",
+          "Tabs assigned to this MCP client only; actions require approval or an explicitly chat-authorized notebook session.",
       }),
   );
   register(
     "browser_list_tabs",
-    "List only tabs explicitly shared by the user in the extension, not all browser tabs.",
+    "List only tabs explicitly assigned to this MCP client in the extension. Call browser_status for this client’s session code. Other clients’ tabs are invisible.",
     z.object({}),
     "list",
     true,
@@ -132,7 +131,7 @@ const handle = serveStdio(() => {
   return server;
 });
 console.error(
-  "Browser bridge ready. Connect from the extension and explicitly share a tab.",
+  "MCP client ready. Connect the extension, call browser_status for the session code, then share a tab with that session.",
 );
 for (const signal of ["SIGINT", "SIGTERM"])
   process.once(signal, () => {

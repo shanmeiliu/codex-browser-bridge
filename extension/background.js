@@ -12,6 +12,7 @@ import {
 } from "./policy.js";
 
 const grants = new Map();
+let clientIds = [];
 let port;
 let lastError = "";
 let pending;
@@ -158,25 +159,34 @@ async function request(connection, message) {
     message.id.length > 100
   )
     return;
-  const { id, method, params = {} } = message;
+  if (message.event === "clients") return;
+  const { id, method, params = {}, clientId } = message;
   try {
+    if (!clientIds.includes(clientId))
+      throw new Error(
+        "Unknown MCP session; call browser_status and share this tab with that session",
+      );
     cleanGrants();
     if (method === "list") {
       respond(
         connection,
         id,
         true,
-        [...grants.values()].map((grant) => ({
-          grantId: grant.id,
-          title: grant.title,
-          url: grant.url,
-          expiresAt: grant.expiresAt,
-          session: sessionInfo(grant),
-        })),
+        [...grants.values()]
+          .filter((grant) => grant.clientId === clientId)
+          .map((grant) => ({
+            grantId: grant.id,
+            title: grant.title,
+            url: grant.url,
+            expiresAt: grant.expiresAt,
+            session: sessionInfo(grant),
+          })),
       );
       return;
     }
     const grant = requireGrant(grants, params.grantId);
+    if (grant.clientId !== clientId)
+      throw new Error("Tab is not shared with this MCP session");
     if (method === "stopNotebookSession") {
       endSession(grant);
       badge();
@@ -221,6 +231,7 @@ async function request(connection, message) {
     pending = {
       id,
       port: connection,
+      clientId,
       method,
       params,
       label: element.label,
@@ -285,6 +296,26 @@ function connect() {
   const connection = chrome.runtime.connectNative("dev.codex.browser_bridge");
   port = connection;
   connection.onMessage.addListener((message) => {
+    if (port !== connection) return;
+    if (message?.event === "clients") {
+      if (
+        message.version !== 2 ||
+        !Array.isArray(message.clientIds) ||
+        message.clientIds.length > 8 ||
+        message.clientIds.some(
+          (id) => typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id),
+        ) ||
+        new Set(message.clientIds).size !== message.clientIds.length
+      ) {
+        connection.disconnect();
+        return;
+      }
+      clientIds = message.clientIds;
+      connection.postMessage({ event: "ready", version: 2 });
+      for (const [id, grant] of grants)
+        if (!clientIds.includes(grant.clientId)) revoke(id);
+      return;
+    }
     void request(connection, message);
   });
   connection.onDisconnect.addListener(() => {
@@ -293,6 +324,7 @@ function connect() {
       "Disconnected. Ensure the MCP server is running, then reconnect.";
     if (port !== connection) return;
     port = undefined;
+    clientIds = [];
     for (const id of grants.keys()) revoke(id);
     cancelPending("Browser bridge disconnected");
     badge();
@@ -309,11 +341,18 @@ async function ui(message) {
       for (const id of grants.keys()) revoke(id);
       const current = port;
       port = undefined;
+      clientIds = [];
       current?.disconnect();
       break;
     }
     case "SHARE_ACTIVE": {
       if (!port) throw new Error("Connect to the local bridge first");
+      const clientId =
+        message.clientId || (clientIds.length === 1 ? clientIds[0] : undefined);
+      if (!clientIds.includes(clientId))
+        throw new Error(
+          "Select a connected MCP session. Ask the agent to call browser_status first.",
+        );
       const [tab] = await chrome.tabs.query({
         active: true,
         lastFocusedWindow: true,
@@ -328,16 +367,34 @@ async function ui(message) {
       });
       if (!frame?.documentId || publicUrl(frame.result.url) !== url)
         throw new Error("Page changed while sharing; try again");
+      if (!clientIds.includes(clientId))
+        throw new Error("MCP session disconnected while sharing");
+      if (executing)
+        throw new Error(
+          "Wait for the current browser action before reassigning a tab",
+        );
       for (const [id, grant] of grants) if (grant.tabId === tab.id) revoke(id);
       if (grants.size >= 8) throw new Error("At most eight tabs may be shared");
       const id = crypto.randomUUID();
       grants.set(id, {
         id,
+        clientId,
         tabId: tab.id,
         documentId: frame.documentId,
         title: frame.result.title.slice(0, 500),
         url,
         expiresAt: Date.now() + GRANT_MS,
+      });
+      break;
+    }
+    case "DISCONNECT_CLIENT": {
+      if (!clientIds.includes(message.clientId))
+        throw new Error("MCP session is no longer connected");
+      for (const [id, grant] of grants)
+        if (grant.clientId === message.clientId) revoke(id);
+      port?.postMessage({
+        event: "disconnectClient",
+        clientId: message.clientId,
       });
       break;
     }
@@ -419,6 +476,8 @@ async function ui(message) {
   badge();
   return {
     connected: !!port,
+    clientIds,
+    activeOwner: activeGrant?.clientId,
     activeTabShared: [...grants.values()].some(
       (grant) => grant.tabId === activeTab?.id,
     ),
@@ -437,15 +496,19 @@ async function ui(message) {
             })),
         }
       : null,
-    grants: [...grants.values()].map(({ id, title, url, expiresAt }) => ({
-      id,
-      title,
-      url,
-      expiresAt,
-    })),
+    grants: [...grants.values()].map(
+      ({ id, title, url, expiresAt, clientId }) => ({
+        id,
+        title,
+        url,
+        expiresAt,
+        clientId,
+      }),
+    ),
     pending: pending
       ? {
           id: pending.id,
+          clientId: pending.clientId,
           method: pending.method,
           editor: pending.editor,
           label: pending.label,

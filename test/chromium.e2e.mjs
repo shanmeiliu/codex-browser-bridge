@@ -45,7 +45,11 @@ try {
     chrome.runtime.connectNative = () => ({
       onMessage: {
         addListener(fn) {
-          globalThis.testRequest = fn;
+          globalThis.testRequest = (message) =>
+            fn({
+              clientId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              ...message,
+            });
         },
       },
       onDisconnect: {
@@ -88,6 +92,13 @@ try {
     throw new Error("Timed out waiting for extension reply");
   };
   await ui({ type: "CONNECT" });
+  await worker.evaluate(() =>
+    globalThis.testRequest({
+      event: "clients",
+      version: 2,
+      clientIds: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"],
+    }),
+  );
   await page.bringToFront();
   const shared = await ui({ type: "SHARE_ACTIVE" });
   assert.equal(shared.ok, true, shared.error);

@@ -27,6 +27,33 @@ function renderReviewFeedback() {
 function render(state) {
   lastState = state;
   activeGrantId = state.activeGrantId;
+  const clients = state.clientIds || [];
+  const picker = byId("client");
+  const prior = picker.value;
+  if (
+    JSON.stringify([...picker.options].map((o) => o.value)) !==
+    JSON.stringify(clients)
+  ) {
+    picker.replaceChildren(
+      ...clients.map((id) => {
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = `Session ${id.slice(0, 8)}`;
+        option.title = id;
+        return option;
+      }),
+    );
+    if (clients.includes(prior)) picker.value = prior;
+    else if (clients.includes(state.activeOwner))
+      picker.value = state.activeOwner;
+    else if (clients.length > 1) picker.selectedIndex = -1;
+  }
+  byId("client-status").textContent = !clients.length
+    ? "Ask the agent to call browser_status to connect its session."
+    : state.activeOwner
+      ? `This tab belongs to session ${state.activeOwner.slice(0, 8)}. Sharing again transfers it to the selected session.`
+      : "Match the session code returned by browser_status, then share this tab.";
+  byId("disconnect-client").disabled = !picker.value;
   byId("status").textContent = state.connected
     ? "Connected to your local bridge"
     : "Not connected";
@@ -46,7 +73,7 @@ function render(state) {
     const item = document.createElement("li");
     item.textContent = grant.title;
     const url = document.createElement("small");
-    url.textContent = grant.url;
+    url.textContent = `${grant.url}${grant.clientId ? ` · Session ${grant.clientId.slice(0, 8)}` : ""}`;
     item.append(url);
     list.append(item);
   }
@@ -115,7 +142,7 @@ function render(state) {
   byId("approval").hidden = !pending;
   if (pending) {
     byId("action").textContent =
-      `${pending.method === "fill" ? (pending.editor ? "Replace entire editor source in" : "Replace text in") : "Click"} “${pending.label}”`;
+      `${pending.clientId ? `Session ${pending.clientId.slice(0, 8)}: ` : ""}${pending.method === "fill" ? (pending.editor ? "Replace entire editor source in" : "Replace text in") : "Click"} “${pending.label}”`;
     byId("destination").textContent = pending.url;
     byId("value").hidden = pending.method !== "fill";
     byId("value").value = pending.text || "";
@@ -196,12 +223,22 @@ async function send(type, extra = {}) {
 for (const [id, type] of [
   ["connect", "CONNECT"],
   ["disconnect", "DISCONNECT"],
-  ["share", "SHARE_ACTIVE"],
   ["revoke", "REVOKE_ALL"],
 ])
   byId(id).addEventListener("click", () => {
     void send(type);
   });
+byId("share").addEventListener(
+  "click",
+  () => void send("SHARE_ACTIVE", { clientId: byId("client").value }),
+);
+byId("client").addEventListener("change", () => {
+  byId("disconnect-client").disabled = !byId("client").value;
+});
+byId("disconnect-client").addEventListener(
+  "click",
+  () => void send("DISCONNECT_CLIENT", { clientId: byId("client").value }),
+);
 byId("approve").addEventListener("click", () => {
   void send("APPROVE", { id: pendingId });
 });

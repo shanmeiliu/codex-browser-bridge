@@ -102,6 +102,52 @@ async function reviewFixture(suffix, check) {
   }
 }
 
+test("session picker requires a choice with multiple clients and sends explicit ownership", async () => {
+  await reviewFixture(
+    "client-selection",
+    async ({ requests, state, tick, poll }) => {
+      const a = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        b = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+      poll();
+      requests[1].resolve({
+        ok: true,
+        result: {
+          ...state,
+          activeTabShared: false,
+          activeGrantId: undefined,
+          clientIds: [a, b],
+          activeOwner: undefined,
+        },
+      });
+      await tick();
+      const picker = document.getElementById("client");
+      assert.equal(picker.value, "");
+      picker.value = b;
+      picker.dispatchEvent(new document.defaultView.Event("change"));
+      document.getElementById("share").click();
+      assert.equal(requests[2].message.clientId, b);
+      requests[2].resolve({
+        ok: true,
+        result: { ...state, clientIds: [a, b], activeOwner: b },
+      });
+      await tick();
+      assert.match(
+        document.getElementById("client-status").textContent,
+        /bbbbbbbb/,
+      );
+      document.getElementById("disconnect-client").click();
+      assert.equal(requests[3].message.type, "DISCONNECT_CLIENT");
+      assert.equal(requests[3].message.clientId, b);
+      requests[3].resolve({
+        ok: true,
+        result: { ...state, clientIds: [a], activeOwner: undefined },
+      });
+      await tick();
+      assert.equal(picker.value, a);
+    },
+  );
+});
+
 test("Review reports loading and an empty result beside the button", async () => {
   await reviewFixture(
     "empty-review",

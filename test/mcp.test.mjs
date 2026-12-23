@@ -70,13 +70,33 @@ test(
         stdio: ["pipe", "pipe", "pipe"],
       });
       const nativeExit = once(native, "exit");
+      nativeExit.catch(() => {});
       const decoder = new FrameDecoder();
       const seen = [];
       let holdRead;
+      let held;
+      let acknowledge = false;
       native.stdout.on("data", (chunk) => {
         for (const request of decoder.push(chunk)) {
+          if (request.event) {
+            if (acknowledge)
+              native.stdin.write(encodeFrame({ event: "ready", version: 2 }));
+            if (held && !request.clientIds.includes(held.clientId)) {
+              native.stdin.write(
+                encodeFrame({
+                  id: held.id,
+                  ok: false,
+                  error: "Session disconnected",
+                }),
+              );
+              held = undefined;
+              holdRead = undefined;
+            }
+            continue;
+          }
           seen.push(request);
           if (request.method === "read" && holdRead) {
+            held = request;
             holdRead();
             continue;
           }
@@ -99,6 +119,20 @@ test(
           );
         }
       });
+      let unready;
+      for (let i = 0; i < 100; i++) {
+        unready = JSON.parse((await call("browser_status")).content[0].text);
+        if (unready.clientId) break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.ok(unready.clientId);
+      assert.equal(unready.connected, false);
+      assert.match(
+        (await call("browser_list_tabs")).content[0].text,
+        /protocol not ready/,
+      );
+      acknowledge = true;
+      native.stdin.write(encodeFrame({ event: "ready", version: 2 }));
       for (let i = 0; i < 100; i++) {
         if (
           JSON.parse((await call("browser_status")).content[0].text).connected
@@ -106,6 +140,10 @@ test(
           break;
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
+      assert.equal(
+        (await stat(join(directory, "bridge-v2.sock"))).mode & 0o777,
+        0o600,
+      );
       const tabs = JSON.parse(
         (await call("browser_list_tabs")).content[0].text,
       );
@@ -152,11 +190,16 @@ test(
       assert.match(busy.content[0].text, /busy/);
       controller.abort();
       await assert.rejects(waiting);
-      await nativeExit;
+      // Cancellation closes only this MCP client, not the native host.
+      for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
       assert.equal(
         JSON.parse((await call("browser_status")).content[0].text).connected,
-        false,
+        true,
       );
+      assert.equal(native.exitCode, null);
+      assert.ok(!(await call("browser_list_tabs")).isError);
+      native.kill();
+      await nativeExit;
       await client.close();
     } finally {
       native?.kill();
@@ -202,7 +245,7 @@ test(
       assert.equal(listed.result.tools.length, 7);
       child.stdin.end();
       assert.equal((await exit)[0], 0);
-      await assert.rejects(stat(join(directory, "bridge.sock")), {
+      await assert.rejects(stat(join(directory, "bridge-v2.sock")), {
         code: "ENOENT",
       });
     } finally {
@@ -214,7 +257,7 @@ test(
 );
 
 test(
-  "SIGTERM before MCP initialization exits cleanly and removes the socket",
+  "SIGTERM before MCP initialization exits without a browser connection",
   { timeout: 5000 },
   async () => {
     const directory = await mkdtemp(join(tmpdir(), "cbb-signal-"));
@@ -225,22 +268,11 @@ test(
     });
     const exit = once(child, "exit");
     try {
-      let ready = false;
-      for (let i = 0; i < 100; i++) {
-        try {
-          ready = (await stat(join(directory, "bridge.sock"))).isSocket();
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-        }
-        if (ready) break;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      assert.equal(ready, true);
-      // Allow signal handlers to be installed after the listener binds.
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      // MCP discovery no longer binds a shared browser socket.
+      await new Promise((resolve) => setTimeout(resolve, 200));
       child.kill("SIGTERM");
       assert.equal((await exit)[0], 0);
-      await assert.rejects(stat(join(directory, "bridge.sock")), {
+      await assert.rejects(stat(join(directory, "bridge-v2.sock")), {
         code: "ENOENT",
       });
     } finally {

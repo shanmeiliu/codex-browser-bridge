@@ -19,6 +19,12 @@
     </section>
     <section>
       <h2>Shared tabs</h2>
+      <label for="client">MCP session receiving this tab</label>
+      <select id="client" aria-label="MCP session receiving this tab"></select>
+      <p id="client-status" role="status"></p>
+      <button id="disconnect-client" class="secondary">
+        Disconnect selected session
+      </button>
       <p>
         Only tabs you share are visible to your agent. Access expires after 15
         minutes or navigation.
@@ -64,8 +70,9 @@
       ><button id="reject" class="secondary">Reject</button>
     </section>
     <footer>
-      Start the MCP server before connecting. Badge “1” means an action needs
-      your approval here. Badge “AUTO” means a limited session is active.
+      Connect, then ask your agent for its session code and share this tab with
+      that session. Badge “1” means an action needs your approval here. Badge
+      “AUTO” means a limited session is active.
     </footer>
     <script type="module" src="popup.js"></script>
   </body>

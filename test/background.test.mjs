@@ -6,6 +6,8 @@ test("extension requires explicit grant/approval and revokes access on navigatio
   let popupListener, nativeListener, disconnectListener, updated;
   const responses = [];
   const executions = [];
+  const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   let currentUrl = "https://example.com/page";
   const connection = {
     postMessage: (message) => responses.push(message),
@@ -14,7 +16,7 @@ test("extension requires explicit grant/approval and revokes access on navigatio
     },
     onMessage: {
       addListener(fn) {
-        nativeListener = fn;
+        nativeListener = (message) => fn({ clientId: owner, ...message });
       },
     },
     onDisconnect: {
@@ -118,6 +120,7 @@ test("extension requires explicit grant/approval and revokes access on navigatio
       false,
     );
     await ui({ type: "CONNECT" });
+    nativeListener({ event: "clients", version: 2, clientIds: [owner] });
     assert.equal((await ui({ type: "STATE" })).result.activeTabShared, false);
     nativeListener({
       id: "0",
@@ -286,6 +289,54 @@ test("extension requires explicit grant/approval and revokes access on navigatio
       "caller parameters cannot enable a session",
     );
     await ui({ type: "REJECT", id: "stopped-run" });
+    nativeListener({ event: "clients", version: 2, clientIds: [owner, other] });
+    nativeListener({
+      id: "other-list",
+      clientId: other,
+      method: "list",
+      params: {},
+    });
+    await sleep();
+    assert.deepEqual(responses.at(-1).result, []);
+    for (const method of [
+      "read",
+      "click",
+      "fill",
+      "startNotebookSession",
+      "stopNotebookSession",
+    ]) {
+      nativeListener({
+        id: "foreign-" + method,
+        clientId: other,
+        method,
+        params: {
+          grantId: notebook,
+          authorization: "I approve the notebook",
+          snapshotId: "snapshot",
+          elementId: "e3",
+          text: "x",
+        },
+      });
+      await sleep();
+      assert.match(responses.at(-1).error, /not shared/);
+    }
+    assert.equal(
+      (await ui({ type: "SHARE_ACTIVE" })).ok,
+      false,
+      "multiple clients require explicit selection",
+    );
+    const transferred = await ui({ type: "SHARE_ACTIVE", clientId: other });
+    assert.equal(transferred.result.activeOwner, other);
+    assert.notEqual(transferred.result.activeGrantId, notebook);
+    assert.equal((await request("old-owner", "read")).ok, false);
+    nativeListener({ event: "clients", version: 2, clientIds: [other] });
+    assert.equal(
+      (await ui({ type: "STATE" })).result.grants.length,
+      1,
+      "unrelated owner disconnect preserves the tab",
+    );
+    nativeListener({ event: "clients", version: 2, clientIds: [] });
+    assert.equal((await ui({ type: "STATE" })).result.grants.length, 0);
   } finally {
     await ui({ type: "DISCONNECT" });
     delete globalThis.chrome;

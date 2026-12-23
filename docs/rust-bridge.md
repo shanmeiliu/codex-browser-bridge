@@ -1,5 +1,11 @@
 # Optional Rust bridge
 
+Current transport: the native-host mode owns the private v2 broker; each serve
+process is an independent MCP client. Up to eight clients can connect without
+socket collisions. See [multi-session ownership and migration](multi-session.md).
+Historical test and performance notes are dated below; the current architecture
+is described in [architecture](architecture.md).
+
 The Rust implementation is an addition to the working JavaScript bridge. It
 does not replace the extension or switch a user's installed native host/MCP
 configuration. It provides a single executable with two modes:
@@ -44,26 +50,27 @@ local validation used 1.96.0, not the minimum toolchain.
 
 ## Wire compatibility and resource limits
 
-Both implementations expose `browser_status`, `browser_list_tabs`,
-`browser_read_tab`, `browser_click` and `browser_fill`. The native/socket wire
-format is unchanged: a four-byte little-endian length followed by UTF-8 JSON,
-with a 256 KiB maximum payload. Empty, oversized, truncated or invalid UTF-8/JSON
-frames are rejected. The native host validates and forwards frames in both
-directions, rather than forwarding arbitrary bytes without bounds.
+Both implementations expose seven tools, including notebook-session start/stop.
+Framing remains four-byte little-endian lengths and bounded UTF-8 JSON (256 KiB).
+The v2 protocol adds a welcome, host-assigned client IDs, extension ownership
+handshake and client lifecycle events. Neither runtime forwards browser work
+before the extension confirms v2 support. Malformed client input closes that
+client; malformed browser replies fail the shared host closed.
 
-The Rust broker retains the existing limits: one browser connection and one
-active request, immediate busy errors, no waiting request queue, 65-second
-request timeout. It correlates responses by random request UUID. Unknown
-response IDs do not complete a request. A malformed matching response closes
-the connection. A semaphore enforces the request limit before forwarding.
-The private state directory must belong to the current user and be an ordinary
-directory (not a symlink); directory/socket modes are 0700/0600.
+The native host serves eight MCP clients but one browser operation globally.
+A semaphore bounds work per Rust client; competitors receive busy errors.
+Each request gets a native-host-generated correlation UUID. Unknown browser
+response IDs do not complete it. The private state directory must belong to
+the current user and be an ordinary directory (not a symlink); directory/socket
+modes are 0700/0600. Existing endpoints are never replaced.
 
-Cancellation, timeout or dropping an unfinished handler closes the native
-connection. Chrome then revokes tab grants and any pending approval. A normal
-user rejection is returned as a tool error and leaves the connection usable.
-The Rust framed socket parser retains partial frames across async selection;
-it does not restart partially consumed reads when a new job arrives.
+Cancellation, timeout or dropping an unfinished MCP handler closes that
+client's socket. The extension revokes only its owner's grants and pending
+approval; unrelated owners retain access. Capacity remains occupied until the
+browser acknowledges cancellation. If it never replies within 65 seconds,
+the host exits and revokes all browser access. A normal rejection returns a
+tool error and keeps the client usable. Framed reads retain partial bytes
+across async selection.
 
 The extension still enforces exact-document targeting, 15-minute grants,
 60-second approval deadlines, fresh snapshot/element IDs and exact-text approval.
@@ -72,7 +79,8 @@ The Rust server independently validates UUIDs, element IDs and fill-text limits
 untrusted-data marker. An approved action can finish before cancellation arrives;
 cancellation cannot undo a browser action.
 
-SIGINT, SIGTERM and MCP EOF close the listener and remove its owned socket.
+SIGINT, SIGTERM and Chrome EOF close the native-host listener and remove its
+owned socket. MCP EOF closes only that client.
 Existing socket paths are never removed during startup. On macOS, Tokio's
 blocking stdin read may survive cancellation, so the executable bounds runtime
 shutdown to 100 ms after its async cleanup and exits. Logs go only to stderr.
@@ -89,9 +97,10 @@ args = ["serve"]
 tool_timeout_sec = 90
 ```
 
-This is an example, not a configuration change made by the Rust addition. Stop
-the previous MCP process before starting another implementation on the same
-socket. Reconnect and reshare in Chrome after switching.
+This is an example, not a configuration change made by the Rust addition.
+Multiple serve processes can connect to the same v2 native host. Call status
+for each client ID and assign tabs explicitly; no grant is inherited after a
+restart. Both components must support v2.
 
 For a fully Rust local runtime, preview a native-host launcher that invokes
 `native-host` mode:

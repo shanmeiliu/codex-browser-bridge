@@ -172,3 +172,51 @@ This verifies live session startup, editor replacement and Run click dispatch,
 but not successful code execution under the new mode. The session was stopped
 through MCP afterward. No compute was purchased, no CPU fallback selected,
 and no model downloaded. Notebook/account identifiers are omitted.
+
+## Multiple MCP clients — 2026-12-22
+
+The v2 native host owns the shared private listener; MCP processes connect as
+separate clients rather than competing to bind one socket. Each grant is
+assigned through the popup to one host-generated client ID. See
+[multi-session design, migration and limits](multi-session.md).
+
+Local checks passed: formatting, all 39 JavaScript tests, seven Rust unit tests,
+Clippy with warnings denied and the release build. The changed benchmark driver
+also completed a one-trial/three-sample/one-warmup smoke with one startup sample
+per runtime. That tiny run checks compatibility only and establishes no speedup
+or representative latency/RSS result; historical performance tables are retained.
+
+All twelve checks in the four-way Node/Rust MCP/native-host matrix passed,
+including version-handshake rejection before extension readiness, discovery
+without a browser, cancellation without killing the host, framing and shutdown.
+The standalone Chromium popup/session smoke passed. The full runtime browser
+suite passed with simultaneous Node and Rust MCP clients, repeated using each
+native-host implementation. It verified:
+
+- Different client IDs and filtered tab lists; knowing another client's grant
+  does not permit read, action or session-control access.
+- Popup-authorized handoff creates a new grant and clears continuous approvals.
+- Competing requests receive busy errors, and cancellation holds capacity until
+  the browser acknowledges it.
+- Cancelling one client's pending mutation revokes its grants and approval,
+  while another client's assigned tab and connection survive.
+- Closing the first MCP process leaves the shared host and second client usable.
+- Existing Monaco verification, snapshot/DOM guards and navigation revocation.
+
+Node broker tests additionally cover eight-client admission, malformed-client
+isolation and bounded browser-timeout recovery. Rust unit tests cover malformed
+handshake recovery, cancelled-stream closure, socket ownership/collision/symlink
+refusal, frame validation and tool validation. Popup tests exercise explicit
+client selection and the targeted disconnect request.
+
+The browser suite uses disposable profiles, local page/Colab fixtures and real
+Monaco. Playwright adapts Chrome's native port; fixture permissions exist only
+in a temporary extension copy. No signed-in profile, global configuration or
+native-host registration was changed by the automated suite, and no remote GPU
+test is claimed. No dependencies or shipped Chrome permissions
+were added. A single browser/native host remains the limit, and a client is an
+MCP connection rather than an authenticated human conversation.
+
+After activating the update, the user reported that multi-session use works.
+This is user-reported live confirmation; the exact handoff and cancellation
+cases above were verified in fixtures, not independently observed in that live use.

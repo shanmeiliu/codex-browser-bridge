@@ -15,7 +15,8 @@ No code has been installed in your Chrome profile merely by creating this repo.
 ## What it does
 
 - Connects an official SDK MCP stdio server to an MV3 Chrome extension.
-- Lists only explicitly shared tabs; reads bounded page text/control snapshots.
+- Supports up to eight MCP client sessions through one native-host broker.
+- Lists only tabs explicitly assigned to that session; reads bounded snapshots.
 - Requests a click or text replacement using snapshot/element IDs.
 - Requires popup approval by default; offers bounded sessions for selected controls.
 - Revokes sharing on navigation/reload, close, disconnect or 15-minute expiry.
@@ -121,8 +122,9 @@ tool_timeout_sec = 90
 ```
 
 Restart Codex in that project and use `/mcp` to check the server. Codex starts
-the server; do not run a second `npm start` server on the same socket. This
-repository does not automatically edit any Codex configuration.
+one MCP client per configured connection. Multiple conversations can connect
+to the same browser broker. This repository does not automatically edit Codex
+configuration. See [multi-session setup and limits](docs/multi-session.md).
 
 Alternatively, user-wide registration is an explicit opt-in command:
 
@@ -133,17 +135,20 @@ codex mcp add browser-bridge -- node /absolute/path/to/codex-browser-bridge/src/
 That command changes your user-level MCP configuration. For interactive
 approval, also configure that server's `tool_timeout_sec = 90` so the client
 allows the 60-second approval window. Use either configuration approach,
-not duplicate entries launching competing servers.
+not duplicate entries for the same tool in one conversation.
 
 ### 5. Connect and share a tab
 
-Once the CLI server is running, click the extension icon and **Connect**. On
-the intended page, open the popup again and click **Share this tab**. That
-explicit browser interaction supplies Chrome's temporary `activeTab` access.
+Click the extension icon and **Connect**. Ask the intended conversation to call
+`browser_status`; it returns its `clientId`. On the intended page, choose that
+session code under **MCP session receiving this tab** and click **Share this tab**.
+With one connected client, its selection is automatic. Explicit sharing supplies
+Chrome's temporary `activeTab` access. Each session sees only its assigned tabs.
 
-Ask Codex to call `browser_status`, then `browser_list_tabs` and
-`browser_read_tab` for the returned grant ID. No special `@Chrome` integration
-or desktop extension is involved: these are ordinary MCP tools in the CLI.
+The agent can then call `browser_list_tabs` and `browser_read_tab` using its new
+grant. To hand off a tab, choose a different session and share again: the old
+grant and approvals are revoked. **Disconnect selected session** affects only
+that client; **Disconnect** revokes all browser access. No desktop app is needed.
 
 A click/fill request sets badge **1**. Open the popup, inspect the target and
 exact text, then **Approve once** or **Reject** within 60 seconds. A completed
@@ -200,9 +205,11 @@ mounted resources. See [scope and trust boundaries](docs/session-approval.md#cha
 Eight shared tabs maximum. Read output is bounded to 50,000 text characters
 and 100 controls, trimmed further to 200,000 UTF-8 JSON bytes when needed;
 framed messages are capped at 256 KiB. Fill text is capped
-at 10,000 characters. One native connection/MCP server at a time; broker
-requests time out after 65 seconds. Cancellation disconnects the bridge and
-clears grants/pending approvals. An already approved/started action cannot be
+at 10,000 characters. One native host serves up to eight MCP clients, with one
+active browser request globally and immediate busy errors for competitors.
+Cancellation disconnects only its client and revokes that client's grants.
+An unresponsive browser exceeding the 65-second host timeout disconnects all
+clients. See [cancellation and ownership](docs/multi-session.md). An already approved/started action cannot be
 rolled back by cancelling its response; inspect the page before retrying.
 
 The reader reports open-shadow-root counts, accessible/inaccessible frames and
@@ -276,13 +283,15 @@ installation/acceptance remains separate.
 ## Troubleshooting and removal
 
 - **Native host not found / exited:** verify the extension ID and previewed
-  registration paths; start the MCP server before connecting. Chrome launches
+  registration paths. Chrome launches
   the host using the Node executable recorded at installation.
-- **Cannot start bridge / address in use:** only one MCP instance can run.
-  Stop the existing session first. After an unclean crash, inspect whether
-  another process still uses `~/.local/share/codex-browser-bridge/bridge.sock`
-  (for example, `lsof` that exact path). Remove only a confirmed stale socket.
-  The bridge deliberately does not unlink another process's endpoint.
+- **No tabs in another conversation:** call `browser_status` there, select its
+  session code in the popup and share the intended tab with it. Each project must
+  configure the MCP server. Existing clients do not share grants automatically.
+- **Native host address in use:** only one native host/profile can own
+  `~/.local/share/codex-browser-bridge/bridge-v2.sock`. Do not start a second host
+  manually. After a crash, inspect the exact socket/process before removing a
+  confirmed stale endpoint; the host never replaces another process's socket.
 - **Snapshot changed / page inaccessible:** read again, or share the current
   document again after a reload/navigation. Chrome-restricted pages and
   incognito tabs are intentionally unsupported.
@@ -298,8 +307,9 @@ installation/acceptance remains separate.
 
 ## Next milestone
 
-Prepare the separate WeightForge Rust/CUDA probe for the verified Colab
-environment, preserving explicit approval for editing and running cells.
+Improve multi-session ownership and reconnection feedback based on live use.
+The separate WeightForge Rust/CUDA probe can continue when GPU quota permits,
+within the explicitly authorized notebook scope.
 WeightForge's CUDA probe is separate work; this extension alone does not turn
 its Apple Metal backend into a Colab-compatible NVIDIA backend.
 

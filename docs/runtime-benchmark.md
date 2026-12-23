@@ -1,5 +1,10 @@
 # JavaScript and Rust bridge comparison
 
+These are historical v1 measurements. The [v2 multi-session transport](multi-session.md)
+moves broker ownership to the native host; status now includes a socket round
+trip. The current benchmark script supports v2, but no new performance result
+is claimed here.
+
 Measured 2026-12-20 on Apple M3, 8 logical CPUs, 16 GiB RAM, macOS 26.6.1 arm64
 (Darwin 25.6.0), Node 24.14.1, rustc 1.96.0. Rust used the optimized release
 build, official rmcp 3.16.0; JavaScript used the official MCP server SDK 2.6.0.

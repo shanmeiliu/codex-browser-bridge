@@ -109,6 +109,16 @@ textarea {
   padding: 8px;
   font: 12px/1.5 monospace;
 }
+select {
+  width: 100%;
+  padding: 9px;
+  margin: 8px 0;
+  border: 1px solid #cbd8ca;
+  border-radius: 6px;
+  font: inherit;
+  background: white;
+  color: inherit;
+}
 footer {
   font-size: 11px;
   color: #687970;

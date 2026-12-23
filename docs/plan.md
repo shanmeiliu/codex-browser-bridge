@@ -73,7 +73,8 @@ claiming a Colab GPU test. The current Metal experiment is not a CUDA build.
 
 ## Later, based on real use
 
-- Multi-profile/multi-session routing and clearer reconnect handling.
+- Multi-profile routing and clearer reconnect handling. Multi-session ownership
+  is implemented in the [v2 transport](multi-session.md).
 - Targeted navigation, keyboard and accessible-tree/screenshot tools.
 - Stable extension identity, packaging/update/uninstall experience and optional
   Web Store distribution. No store publication is part of milestone 1.
@@ -86,8 +87,9 @@ claiming a Colab GPU test. The current Metal experiment is not a CUDA build.
 
 The implementation supports local macOS/Linux Chrome and Node 24+. Windows,
 Firefox, incognito, restricted browser pages, file URLs, cross-origin frames,
-canvas-only interfaces and closed shadow roots are not supported. Only one MCP server
-and native Chrome connection are supported at a time. No background queue or
+canvas-only interfaces and closed shadow roots are not supported. One native
+Chrome connection supports up to eight independent MCP clients, with explicit
+per-client tab assignment and one active browser request. No background queue or
 claim of complete Claude-extension feature parity.
 
 References:

@@ -83,6 +83,7 @@ for (const runtime of ["node", "rust"]) {
     runtime === "rust" ? ["native-host"] : [resolve("src/native-host.mjs")];
   const client = new Client({ name: "real-dom-interop", version: "0.1.0" });
   let context, native, nativeExit, relayError;
+  const extraClients = [];
   let stopping = false;
   const relays = new Set();
   try {
@@ -130,28 +131,26 @@ for (const runtime of ["node", "rust"]) {
     native = spawn(command, hostArgs, { env, stdio: ["pipe", "pipe", "pipe"] });
     nativeExit = once(native, "exit");
     const decoder = new FrameDecoder();
+    // Adapt both unsolicited lifecycle messages and request replies. The v2
+    // ownership handshake must reach the native host before any DOM operation.
     async function relay(request) {
       await worker.evaluate(
-        (message) => globalThis.bridgeRequest(message),
+        (message) => globalThis.bridgeRequest?.(message),
         request,
       );
-      for (let i = 0; i < 6_000 && !stopping; i++) {
-        const reply = await worker.evaluate((id) => {
-          const index = globalThis.bridgeReplies.findIndex(
-            (reply) => reply.id === id,
-          );
-          return index < 0
-            ? null
-            : globalThis.bridgeReplies.splice(index, 1)[0];
-        }, request.id);
-        if (reply) {
-          native.stdin.write(encodeFrame(reply));
-          return;
-        }
+    }
+    const responsePump = (async () => {
+      while (!stopping) {
+        const replies = await worker.evaluate(() =>
+          globalThis.bridgeReplies.splice(0),
+        );
+        for (const message of replies) native.stdin.write(encodeFrame(message));
         await sleep();
       }
-      if (!stopping) throw new Error("Native port adapter timed out");
-    }
+    })().catch((error) => {
+      if (!stopping) relayError = error;
+    });
+    relays.add(responsePump);
     native.stdout.on("data", (chunk) => {
       for (const request of decoder.push(chunk)) {
         const promise = relay(request)
@@ -176,6 +175,17 @@ for (const runtime of ["node", "rust"]) {
       return JSON.parse(result.content[0].text).data;
     };
     await ui({ type: "CONNECT" });
+    for (let i = 0; i < 100; i++) {
+      const status = JSON.parse((await call("browser_status")).content[0].text);
+      if (status.connected) break;
+      await sleep();
+    }
+    for (
+      let i = 0;
+      i < 100 && !(await ui({ type: "STATE" })).result.clientIds.length;
+      i++
+    )
+      await sleep();
     await page.bringToFront();
     const shared = await ui({ type: "SHARE_ACTIVE" });
     assert.equal(shared.ok, true, shared.error);
@@ -647,6 +657,129 @@ for (const runtime of ["node", "rust"]) {
     console.log(
       `${runtime}: chat-authorized notebook fill/run, Stop, stale snapshot, failed verification and navigation revocation passed on a simulated Colab origin.`,
     );
+    // Two independent MCP processes share one browser/native host. No caller
+    // can read or transfer the other caller's grant; popup selection owns handoff.
+    const aStatus = JSON.parse((await call("browser_status")).content[0].text);
+    const secondClient = new Client({ name: "second-session", version: "1" });
+    extraClients.push(secondClient);
+    await secondClient.connect(
+      new StdioClientTransport({
+        command: runtime === "node" ? binary : process.execPath,
+        args: runtime === "node" ? ["serve"] : [resolve("src/server.mjs")],
+        env,
+        stderr: "pipe",
+      }),
+    );
+    const callB = (name, args = {}) =>
+      secondClient.callTool({ name, arguments: args });
+    const bStatus = JSON.parse((await callB("browser_status")).content[0].text);
+    assert.notEqual(aStatus.clientId, bStatus.clientId);
+    assert.deepEqual(unwrap(await callB("browser_list_tabs")), []);
+    // Reload revoked the earlier grant. Assign it explicitly to B.
+    await page.waitForFunction(() => window.editorReady);
+    await page.bringToFront();
+    const shareB = await ui({
+      type: "SHARE_ACTIVE",
+      clientId: bStatus.clientId,
+    });
+    assert.equal(shareB.ok, true, shareB.error);
+    const bGrant = shareB.result.activeGrantId;
+    assert.equal(
+      (await call("browser_read_tab", { grantId: bGrant })).isError,
+      true,
+    );
+    assert.ok(
+      unwrap(await callB("browser_read_tab", { grantId: bGrant })).snapshotId,
+    );
+    // Reassign via the popup: rotate the grant and revoke old approval state.
+    const toA = await ui({ type: "SHARE_ACTIVE", clientId: aStatus.clientId });
+    assert.equal(toA.ok, true, toA.error);
+    const aGrant = toA.result.activeGrantId;
+    assert.notEqual(aGrant, bGrant);
+    assert.equal(
+      (await callB("browser_read_tab", { grantId: bGrant })).isError,
+      true,
+    );
+    await call("browser_start_notebook_session", {
+      grantId: aGrant,
+      authorization: "Edit and execute this test notebook",
+    });
+    const backB = await ui({
+      type: "SHARE_ACTIVE",
+      clientId: bStatus.clientId,
+    });
+    const keptGrant = backB.result.activeGrantId;
+    assert.equal(backB.result.session, null);
+    assert.equal(
+      (
+        await call("browser_start_notebook_session", {
+          grantId: aGrant,
+          authorization: "Edit and execute this test notebook",
+        })
+      ).isError,
+      true,
+    );
+    // Give A a different tab, leave B's notebook shared, cancel A's pending
+    // mutation through the SDK, then close A. B must remain connected throughout.
+    const otherPage = await context.newPage();
+    await otherPage.goto(`http://127.0.0.1:${httpServer.address().port}/`);
+    await otherPage.bringToFront();
+    const aOther = (
+      await ui({ type: "SHARE_ACTIVE", clientId: aStatus.clientId })
+    ).result.activeGrantId;
+    const aSnapshot = unwrap(
+      await call("browser_read_tab", { grantId: aOther }),
+    );
+    const aTarget = aSnapshot.elements.find((e) => e.fillable);
+    const cancel = new AbortController();
+    const abandoned = client.callTool(
+      {
+        name: "browser_fill",
+        arguments: {
+          grantId: aOther,
+          snapshotId: aSnapshot.snapshotId,
+          elementId: aTarget.id,
+          text: "must not execute",
+        },
+      },
+      { signal: cancel.signal },
+    );
+    await pending();
+    assert.match(
+      (await callB("browser_read_tab", { grantId: keptGrant })).content[0].text,
+      /busy/,
+    );
+    cancel.abort();
+    await assert.rejects(abandoned);
+    for (
+      let i = 0;
+      i < 100 &&
+      (await ui({ type: "STATE" })).result.grants.some((g) => g.id === aOther);
+      i++
+    )
+      await sleep();
+    assert.equal((await ui({ type: "STATE" })).result.pending, null);
+    assert.equal(
+      (await ui({ type: "STATE" })).result.grants.some((g) => g.id === aOther),
+      false,
+    );
+    let resumed;
+    for (let i = 0; i < 100; i++) {
+      resumed = await callB("browser_read_tab", { grantId: keptGrant });
+      if (!resumed.isError) break;
+      assert.match(resumed.content[0].text, /busy/);
+      await sleep();
+    }
+    assert.ok(unwrap(resumed).snapshotId);
+    await client.close();
+    assert.equal(native.exitCode, null);
+    assert.ok(
+      unwrap(await callB("browser_read_tab", { grantId: keptGrant }))
+        .snapshotId,
+    );
+    console.log(
+      `${runtime}: two real MCP sessions passed ownership isolation, handoff, global busy, cancellation isolation and first-client shutdown survival.`,
+    );
     console.log(
       `${runtime}: DOM, shadow/frame guards and approval/revocation passed. Real Monaco source replacement, Unicode/empty input, model readback, second-editor isolation and unsupported/read-only/swapped-model rejection passed. Chrome native port adapted by Playwright.`,
     );
@@ -654,6 +787,7 @@ for (const runtime of ["node", "rust"]) {
     stopping = true;
     await Promise.allSettled([...relays]);
     await client.close().catch(() => {});
+    await Promise.allSettled(extraClients.map((c) => c.close()));
     native?.kill();
     await nativeExit?.catch(() => {});
     await context?.close();

@@ -5,6 +5,9 @@ Hiremind. Preserve unrelated work. Do not commit/push, publish the extension,
 register a native host or modify user/browser/Codex configuration without
 explicit user authorization for that action.
 
+The native host owns the v2 shared broker; MCP processes are independent clients.
+Preserve explicit per-client tab assignment, ownership checks and isolated
+cancellation. Do not let clients claim another client's grants or transfer tabs.
 Maintain explicit per-tab sharing, document-specific targeting, per-action
 approval by default and bounded requests. The user-authorized exception is an
 explicit popup-approved, ten-minute/50-action session for up to twenty selected
