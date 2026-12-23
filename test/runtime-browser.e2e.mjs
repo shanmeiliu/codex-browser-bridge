@@ -674,6 +674,22 @@ for (const runtime of ["node", "rust"]) {
       secondClient.callTool({ name, arguments: args });
     const bStatus = JSON.parse((await callB("browser_status")).content[0].text);
     assert.notEqual(aStatus.clientId, bStatus.clientId);
+    const assertPicker = async (ids) => {
+      // Exercise the popup's own STATE polling/rendering, not just worker state.
+      await popup.waitForFunction((ids) => {
+        const actual = [...document.querySelectorAll("#client option")].map(
+          (option) => option.value,
+        );
+        return (
+          actual.length === ids.length && ids.every((id) => actual.includes(id))
+        );
+      }, ids);
+      assert.match(
+        await popup.locator("#client-count").innerText(),
+        new RegExp(`^${ids.length} MCP connection`),
+      );
+    };
+    await assertPicker([aStatus.clientId, bStatus.clientId]);
     assert.deepEqual(unwrap(await callB("browser_list_tabs")), []);
     // Reload revoked the earlier grant. Assign it explicitly to B.
     await page.waitForFunction(() => window.editorReady);
@@ -684,6 +700,7 @@ for (const runtime of ["node", "rust"]) {
     });
     assert.equal(shareB.ok, true, shareB.error);
     const bGrant = shareB.result.activeGrantId;
+    await assertPicker([aStatus.clientId, bStatus.clientId]);
     assert.equal(
       (await call("browser_read_tab", { grantId: bGrant })).isError,
       true,
@@ -695,6 +712,7 @@ for (const runtime of ["node", "rust"]) {
     const toA = await ui({ type: "SHARE_ACTIVE", clientId: aStatus.clientId });
     assert.equal(toA.ok, true, toA.error);
     const aGrant = toA.result.activeGrantId;
+    await assertPicker([aStatus.clientId, bStatus.clientId]);
     assert.notEqual(aGrant, bGrant);
     assert.equal(
       (await callB("browser_read_tab", { grantId: bGrant })).isError,
@@ -763,6 +781,7 @@ for (const runtime of ["node", "rust"]) {
       (await ui({ type: "STATE" })).result.grants.some((g) => g.id === aOther),
       false,
     );
+    await assertPicker([bStatus.clientId]);
     let resumed;
     for (let i = 0; i < 100; i++) {
       resumed = await callB("browser_read_tab", { grantId: keptGrant });

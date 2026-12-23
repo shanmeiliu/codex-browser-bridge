@@ -28,18 +28,32 @@ function render(state) {
   lastState = state;
   activeGrantId = state.activeGrantId;
   const clients = state.clientIds || [];
+  const choices = clients.map((id) => {
+    const tabs = state.grants.filter((grant) => grant.clientId === id);
+    const count = `${tabs.length} shared tab${tabs.length === 1 ? "" : "s"}`;
+    return {
+      id,
+      label: `Connection ${id.slice(0, 8)} · ${count}`,
+      title: [id, ...tabs.map((grant) => grant.title)].join("\n"),
+    };
+  });
   const picker = byId("client");
   const prior = picker.value;
   if (
-    JSON.stringify([...picker.options].map((o) => o.value)) !==
-    JSON.stringify(clients)
+    JSON.stringify(
+      [...picker.options].map((o) => ({
+        id: o.value,
+        label: o.textContent,
+        title: o.title,
+      })),
+    ) !== JSON.stringify(choices)
   ) {
     picker.replaceChildren(
-      ...clients.map((id) => {
+      ...choices.map(({ id, label, title }) => {
         const option = document.createElement("option");
         option.value = id;
-        option.textContent = `Session ${id.slice(0, 8)}`;
-        option.title = id;
+        option.textContent = label;
+        option.title = title;
         return option;
       }),
     );
@@ -48,11 +62,13 @@ function render(state) {
       picker.value = state.activeOwner;
     else if (clients.length > 1) picker.selectedIndex = -1;
   }
+  byId("client-count").textContent =
+    `${clients.length} MCP connection${clients.length === 1 ? "" : "s"} detected.`;
   byId("client-status").textContent = !clients.length
-    ? "Ask the agent to call browser_status to connect its session."
+    ? ""
     : state.activeOwner
-      ? `This tab belongs to session ${state.activeOwner.slice(0, 8)}. Sharing again transfers it to the selected session.`
-      : "Match the session code returned by browser_status, then share this tab.";
+      ? `Owner: ${state.activeOwner.slice(0, 8)}. Sharing again transfers this tab.`
+      : "Choose your chat’s connection code, then share.";
   byId("disconnect-client").disabled = !picker.value;
   byId("status").textContent = state.connected
     ? "Connected to your local bridge"

@@ -19,11 +19,21 @@
     </section>
     <section>
       <h2>Shared tabs</h2>
-      <label for="client">MCP session receiving this tab</label>
-      <select id="client" aria-label="MCP session receiving this tab"></select>
+      <label for="client">MCP connection receiving this tab</label>
+      <p id="client-count" role="status"></p>
+      <select
+        id="client"
+        aria-label="MCP connection receiving this tab"
+      ></select>
+      <p
+        id="client-help"
+        title="One entry per MCP connection. Chats returning the same clientId share that connection's tab access."
+      >
+        Don’t see your chat? Ask it to call browser_status.
+      </p>
       <p id="client-status" role="status"></p>
       <button id="disconnect-client" class="secondary">
-        Disconnect selected session
+        Disconnect selected connection
       </button>
       <p>
         Only tabs you share are visible to your agent. Access expires after 15

@@ -13,7 +13,7 @@ MCP process does not terminate the broker or another client's access.
    executable first. Existing launcher/configuration paths need no changes.
 2. Click **Connect** in the extension. Ask each conversation to call
    `browser_status`; it returns `connected` and a random `clientId`.
-3. On the tab to share, choose the matching **MCP session receiving this tab**
+3. On the tab to share, choose the matching **MCP connection receiving this tab**
    code in the popup and click **Share this tab**. With one client the selection
    is automatic; with several clients a new tab needs an explicit selection.
 4. That client can list/read the new grant and request actions. Other clients
@@ -22,7 +22,7 @@ MCP process does not terminate the broker or another client's access.
    previous grant, snapshot, pending approval and continuous approval session,
    then creates a fresh grant for the new owner. No approvals transfer. Handoff
    waits until an already-dispatched action finishes.
-6. **Disconnect selected session** closes that MCP connection and revokes its
+6. **Disconnect selected connection** closes that MCP connection and revokes its
    grants. **Disconnect** closes the browser/native host connection and revokes
    all grants. **Stop all sessions** stops continuous approval modes; it does not
    disconnect MCP clients or stop code already running in a notebook.
@@ -32,6 +32,38 @@ client ID. Reconnection never restores tab access; share again deliberately.
 This prevents a restarted conversation inheriting an earlier session's grants.
 Browser code cannot invent a client or select its own owner. Local clients also
 cannot choose their wire identity; the native host assigns it per socket.
+
+## Only one dropdown entry
+
+The picker lists every currently connected MCP client, not one entry per chat
+or shared tab. The popup shows the connection count and each connection's
+shared-tab count; option tooltips include its full ID and assigned tab titles.
+The active tab's owner does not filter the list.
+
+Ask both chats for `browser_status` and compare their complete `clientId` values:
+
+- Same ID: the host application is sharing one MCP connection. Both chats have
+  that connection's tab access; they are not separately isolated by the bridge.
+  Adding a second UI entry would falsely imply isolation. Separate clients must
+  be launched by the MCP host to obtain distinct connections.
+- Different IDs: both should appear while connected. A cancellation, client
+  shutdown, targeted disconnect or browser restart can remove an earlier ID.
+  Recheck status, then reopen the popup. If both IDs remain connected but one is
+  missing, report both status results and the popup's detected count.
+- No ID or `connected: false`: finish connection setup first. A response without
+  any `clientId` field indicates an older MCP implementation; restart that client
+  with current code. Do not silently replace the native host or alter global
+  configuration to manufacture another entry.
+
+During the December 22 UI investigation, process/socket inspection found one
+MCP server process and one connected client. After the other chat called
+`browser_status`, its distinct ID and a second socket were observed; the user's
+next screenshot showed both entries. No hidden-connection defect was reproduced,
+and switching tabs was not established as the cause of the update. The popup
+changes clarify connection setup rather than fix routing. Local regression
+tests verify one-to-two-to-one entries, both tab owners, persistent selection and
+shared access represented as one connection. Browser fixtures additionally check
+the actual popup with two independent Node/Rust MCP clients through each host.
 
 ## Transport and bounds
 

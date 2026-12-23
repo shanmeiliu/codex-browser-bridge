@@ -220,3 +220,50 @@ MCP connection rather than an authenticated human conversation.
 After activating the update, the user reported that multi-session use works.
 This is user-reported live confirmation; the exact handoff and cancellation
 cases above were verified in fixtures, not independently observed in that live use.
+
+### Live Colab retry — 2026-12-23, approximately 00:26 UTC
+
+After restarting the MCP client, `browser_status` returned a v2 client ID and
+the user explicitly assigned the notebook to that client. A chat-authorized
+notebook session replaced the environment-inspection source (890 UTF-16 units)
+with exact Monaco readback. A fresh snapshot preceded the Run cell click.
+Colab attempted runtime allocation, then displayed **Cannot connect to GPU
+backend** and **You cannot currently connect to a GPU due to usage limits in
+Colab.** The inspection cell did not execute; the earlier CUDA smoke output
+still visible below it was historical.
+
+The notebook-control session was stopped successfully. No compute was purchased,
+CPU fallback selected, software installed or model downloaded. This verifies
+live v2 client assignment and notebook edit/Run dispatch, not a fresh GPU
+allocation, CUDA execution or inference benchmark. Account/notebook identifiers
+and grant/client IDs are omitted.
+
+### Connection picker diagnostics — 2026-12-23 UTC
+
+The user reported only one dropdown entry across two chats. Read-only live
+process/socket inspection found one MCP server process and one client connection
+to the native host. The other chat subsequently returned a different client ID;
+a later inspection showed two client sockets, and the user's screenshot showed
+both dropdown entries. The second connection had appeared after that chat called
+`browser_status`. The screenshot followed a tab switch, but no causal dependence
+on switching tabs was established. No hidden-connection defect was reproduced.
+These changes improve clarity, not routing: the popup labels entries as
+connections, displays total/shared-tab counts and briefly prompts missing chats
+to call `browser_status`. The shared-client caveat remains in the help tooltip
+and documentation. No per-chat isolation is claimed for chats sharing a client.
+
+All 41 JavaScript tests passed, including new one-to-two-to-one picker updates,
+active-owner changes without filtering, preserved selection and one connection
+owning two tabs. The full disposable Chromium runtime suite passed with mixed
+Node/Rust MCP clients through each native-host implementation. It now asserts
+the actual popup's option values and detected count after both clients connect,
+after tab handoff and after cancellation removes one client. Native messaging is
+adapted through Playwright; these are fixtures, not signed-in browser automation.
+No transport, ownership policy, dependencies or permissions were changed.
+
+The user then repeated an extension reload: Connect initially left no clients;
+this chat's next status call reconnected one client, and the other chat's status
+call restored the second. The user confirmed the popup showed first one and
+then two. This supports the documented lazy-reconnection explanation. Reloading
+revokes prior grants, and each tab must be shared again. No tab-switch dependency
+or routing repair is claimed.

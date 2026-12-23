@@ -1,11 +1,20 @@
-# Codex Browser Bridge
+# Codex Browser Bridge: Chrome Extension and MCP Server
 
 [![checks](https://github.com/shanmeiliu/codex-browser-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/shanmeiliu/codex-browser-bridge/actions/workflows/ci.yml)
 
-A small Chrome extension and local MCP server that let Codex CLI read a tab you
-choose to share and request clicks/text entry that you approve in the extension.
-It works with your existing Chrome profile through Chrome's native messaging;
-there is no hosted bridge, model API key or desktop-app requirement.
+**Browser automation for Codex CLI in your existing Chrome browser.** Codex
+Browser Bridge is an open-source Chrome extension and local Model Context
+Protocol (MCP) server. Share a specific tab, let your coding agent inspect it,
+and approve clicks or text entry. Node.js and optional Rust bridges use Chrome
+native messaging, with no hosted bridge, model API key or desktop app required
+by the bridge itself.
+
+Independent community project; not an official OpenAI extension.
+
+[Install the Chrome extension and MCP server](#install-locally) ·
+[Use the Rust runtime](docs/rust-bridge.md) ·
+[Connect multiple MCP clients](docs/multi-session.md) ·
+[Read the architecture](docs/architecture.md)
 
 **Early prototype.** DOM text and ordinary controls, including open shadow roots
 and same-origin frames, are supported; this is
@@ -60,7 +69,8 @@ opt-in setup preview, see [Rust bridge setup](docs/rust-bridge.md).
 ```bash
 git clone https://github.com/shanmeiliu/codex-browser-bridge.git
 cd codex-browser-bridge
-npm ci
+node scripts/check-dependency-age.mjs
+npm ci --ignore-scripts
 npm run check
 npm test
 ```
@@ -122,8 +132,9 @@ tool_timeout_sec = 90
 ```
 
 Restart Codex in that project and use `/mcp` to check the server. Codex starts
-one MCP client per configured connection. Multiple conversations can connect
-to the same browser broker. This repository does not automatically edit Codex
+one MCP client per configured connection. Independent clients can connect
+to the same browser broker. Conversations sharing a client are not isolated
+from one another. This repository does not automatically edit Codex
 configuration. See [multi-session setup and limits](docs/multi-session.md).
 
 Alternatively, user-wide registration is an explicit opt-in command:
@@ -141,13 +152,21 @@ not duplicate entries for the same tool in one conversation.
 
 Click the extension icon and **Connect**. Ask the intended conversation to call
 `browser_status`; it returns its `clientId`. On the intended page, choose that
-session code under **MCP session receiving this tab** and click **Share this tab**.
+connection code under **MCP connection receiving this tab** and click **Share this tab**.
 With one connected client, its selection is automatic. Explicit sharing supplies
-Chrome's temporary `activeTab` access. Each session sees only its assigned tabs.
+Chrome's temporary `activeTab` access. Each connection sees only its assigned tabs.
+
+The popup shows the detected connection count and shared-tab count for each
+entry. It lists connections across all shared tabs, regardless of the active
+tab's owner. One entry does not necessarily mean one chat: compare the complete
+`clientId` in both chats. Matching IDs mean shared tab access through one MCP
+connection; the extension cannot separate those conversations. A different ID
+appears only when another independently connected MCP client exists. A stopped
+client must reconnect before it appears. See [connection troubleshooting](docs/multi-session.md#only-one-dropdown-entry).
 
 The agent can then call `browser_list_tabs` and `browser_read_tab` using its new
 grant. To hand off a tab, choose a different session and share again: the old
-grant and approvals are revoked. **Disconnect selected session** affects only
+grant and approvals are revoked. **Disconnect selected connection** affects only
 that client; **Disconnect** revokes all browser access. No desktop app is needed.
 
 A click/fill request sets badge **1**. Open the popup, inspect the target and
@@ -279,6 +298,36 @@ permission grants. See [validation](docs/validation.md) for actual results.
 Tests use no Google account or live Colab notebook. Screenshots go to ignored
 `artifacts/`. CI runs syntax/manifest checks and ordinary tests; real-browser
 installation/acceptance remains separate.
+
+## Common questions
+
+### Can Codex CLI control my existing Chrome tabs?
+
+Yes. Install the extension and native host, configure the local MCP server,
+then explicitly share a tab. The agent can inspect supported page content and
+request clicks or text entry. Individual approval is the default; bounded
+approval sessions are available for selected controls and Colab notebooks.
+
+### Do I need the ChatGPT desktop app or a separate API key?
+
+The bridge requires neither. It connects a local MCP client to Chrome through
+native messaging. Your coding agent still needs its own account/configuration;
+browser results enter that agent's context.
+
+### Can multiple coding-agent sessions use the same browser?
+
+Up to eight independent MCP clients can connect. Choose a connection in the
+popup when sharing a tab; that connection alone receives the grant. Chats that
+reuse the same MCP connection share its access. After reloading the extension,
+ask each chat to call `browser_status`, then share its tabs again.
+
+### How does this compare with Playwright browser automation?
+
+This bridge targets a tab you choose in your existing Chrome profile, using
+native messaging and explicit sharing. It does not expose Playwright, Chrome
+DevTools Protocol or arbitrary JavaScript evaluation to the agent. The project
+uses Playwright separately for disposable-browser tests. File uploads, closed
+shadow roots and cross-origin frame control remain unsupported.
 
 ## Troubleshooting and removal
 
